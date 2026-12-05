@@ -1,0 +1,74 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+
+  * {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  input[type='number']::-webkit-inner-spin-button,
+  input[type='number']::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type='number'] {
+    -moz-appearance: textfield;
+  }
+}
+
+@layer components {
+  /* Dark surround with transparent centered oval cutout for camera framing */
+  .face-oval-overlay {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(
+      ellipse 42% 54% at 50% 45%,
+      transparent 0%,
+      transparent 98%,
+      rgba(3, 7, 18, 0.72) 100%
+    );
+    pointer-events: none;
+  }
+
+  /* Dashed oval guide ring */
+  .face-oval-ring {
+    position: absolute;
+    top: 45%;
+    left: 50%;
+    width: 54%;
+    max-width: 240px;
+    aspect-ratio: 3 / 4;
+    transform: translate(-50%, -50%);
+    border: 2.5px dashed rgba(255, 255, 255, 0.65);
+    border-radius: 50%;
+    pointer-events: none;
+    transition: border-color 0.25s ease, box-shadow 0.25s ease;
+  }
+
+  .face-oval-ring.detected {
+    border-color: #34d399;
+    border-style: solid;
+    box-shadow: 0 0 28px 4px rgba(52, 211, 153, 0.28);
+  }
+
+  .face-oval-ring.error {
+    border-color: #f87171;
+    border-style: solid;
+    box-shadow: 0 0 24px 4px rgba(248, 113, 113, 0.25);
+  }
+
+  /* PIN dot indicator */
+  .pin-dot {
+    @apply w-3.5 h-3.5 rounded-full border-2 border-brand-400 transition-all duration-200;
+  }
+  .pin-dot.filled {
+    @apply bg-brand-400 scale-110;
+  }
+}

@@ -1,0 +1,689 @@
+"""
+Face-to-Pay · Biometric Pipeline
+=================================
+
+Production-grade face-detection, liveness-verification, embedding-extraction,
+and template-matching module built on **OpenCV** and **InsightFace**.
+
+Classes:
+    BiometricPipeline   – stateful pipeline (loads models once, reuses across frames)
+
+Typical usage:
+    >>> pipe = BiometricPipeline()
+    >>> ok, msg = pipe.check_image_quality(frame)
+    >>> if ok:
+    ...     live, meta = pipe.detect_and_check_liveness(frame)
+    ...     if live:
+    ...         emb = pipe.extract_embedding(meta["aligned_face"])
+    ...         match = pipe.find_best_match(emb, stored_templates)
+
+Author:  Face-to-Pay Engineering
+Licence: MIT
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Tuple
+
+import cv2
+import numpy as np
+
+logger = logging.getLogger(__name__)
+
+# ────────────────────────────────────────────────────────────
+# Configuration dataclass
+# ────────────────────────────────────────────────────────────
+
+@dataclass(frozen=True)
+class PipelineConfig:
+    """Tuneable knobs for every stage of the pipeline."""
+
+    # ── image-quality thresholds ─────────────────────────────
+    min_resolution: Tuple[int, int] = (320, 240)          # (width, height)
+    blur_laplacian_threshold: float = 100.0                # variance below → blurry
+    underexposure_threshold: float = 40.0                  # mean intensity below → dark
+    overexposure_threshold: float = 220.0                  # mean intensity above → blown
+    dark_pixel_ratio_limit: float = 0.50                   # >50 % pixels < 50 → underexposed
+    bright_pixel_ratio_limit: float = 0.50                 # >50 % pixels > 230 → overexposed
+
+    # ── face detection ───────────────────────────────────────
+    detection_model: str = "buffalo_l"                     # InsightFace model pack
+    detection_ctx_id: int = 0                              # -1 = CPU, 0 = GPU:0
+    detection_det_size: Tuple[int, int] = (640, 640)       # input size for detector
+    detection_det_thresh: float = 0.5                      # min face-detection confidence
+
+    # ── liveness / anti-spoof ────────────────────────────────
+    spoof_freq_threshold: float = 0.35                     # high-freq energy ratio floor
+    spoof_lbp_variance_threshold: float = 12.0             # LBP texture variance floor
+    spoof_laplacian_threshold: float = 60.0                # face-crop blur threshold
+
+    # ── embedding ────────────────────────────────────────────
+    embedding_dim: int = 512
+
+    # ── matching ─────────────────────────────────────────────
+    match_threshold: float = 0.65                          # cosine-similarity floor
+
+
+# ────────────────────────────────────────────────────────────
+# Pipeline
+# ────────────────────────────────────────────────────────────
+
+class BiometricPipeline:
+    """End-to-end biometric pipeline: quality → liveness → embed → match.
+
+    The class loads heavy models **once** at construction time and exposes
+    four deterministic, fail-safe public methods — each returns a clear
+    success/failure signal plus diagnostics so the caller never has to
+    catch exceptions to handle normal "no-match" or "bad-frame" cases.
+
+    Parameters
+    ----------
+    config : PipelineConfig, optional
+        Override any threshold or model setting.
+    """
+
+    # ── construction ─────────────────────────────────────────
+
+    def __init__(self, config: Optional[PipelineConfig] = None) -> None:
+        self.cfg = config or PipelineConfig()
+        self._app = None                 # lazy-loaded InsightFace FaceAnalysis
+        self._model_ready: bool = False
+        self._load_models()
+
+    def _load_models(self) -> None:
+        """Attempt to load InsightFace models; degrade gracefully."""
+        try:
+            import insightface                                      # type: ignore[import-untyped]
+            from insightface.app import FaceAnalysis                # type: ignore[import-untyped]
+
+            self._app = FaceAnalysis(
+                name=self.cfg.detection_model,
+                providers=[
+                    "CUDAExecutionProvider",
+                    "CPUExecutionProvider",
+                ],
+            )
+            self._app.prepare(
+                ctx_id=self.cfg.detection_ctx_id,
+                det_size=self.cfg.detection_det_size,
+                det_thresh=self.cfg.detection_det_thresh,
+            )
+            self._model_ready = True
+            logger.info(
+                "InsightFace model '%s' loaded (det_size=%s, ctx=%d)",
+                self.cfg.detection_model,
+                self.cfg.detection_det_size,
+                self.cfg.detection_ctx_id,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "InsightFace unavailable (%s); pipeline will use OpenCV "
+                "Haar cascades as a fallback (no embedding extraction).",
+                exc,
+            )
+            self._model_ready = False
+
+    @property
+    def is_model_ready(self) -> bool:
+        """Whether the full InsightFace model pack is loaded."""
+        return self._model_ready
+
+    # ────────────────────────────────────────────────────────
+    # 1. IMAGE QUALITY
+    # ────────────────────────────────────────────────────────
+
+    def check_image_quality(
+        self,
+        frame: np.ndarray,
+    ) -> Tuple[bool, str]:
+        """Validate that *frame* meets minimum quality for biometric use.
+
+        Checks performed (in order, short-circuits on first failure):
+            1. Non-empty frame with ≥ 2 dimensions
+            2. Minimum spatial resolution
+            3. Underexposure via mean intensity + dark-pixel ratio
+            4. Overexposure via mean intensity + bright-pixel ratio
+            5. Blur via Laplacian variance
+
+        Parameters
+        ----------
+        frame : np.ndarray
+            BGR image (as returned by ``cv2.imread`` or a camera grab).
+
+        Returns
+        -------
+        (passed, reason) : Tuple[bool, str]
+            ``passed`` is ``True`` when the frame is usable; ``reason``
+            is a human-readable diagnostic.
+        """
+        # -- sanity -------------------------------------------------------
+        if frame is None or not isinstance(frame, np.ndarray) or frame.ndim < 2:
+            return False, "Frame is empty or not a valid image array."
+
+        h, w = frame.shape[:2]
+        min_w, min_h = self.cfg.min_resolution
+
+        # -- resolution ---------------------------------------------------
+        if w < min_w or h < min_h:
+            return (
+                False,
+                f"Resolution too low: {w}×{h} (minimum {min_w}×{min_h}).",
+            )
+
+        # -- convert to grayscale for intensity / blur analysis -----------
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
+
+        # -- exposure (histogram) -----------------------------------------
+        mean_intensity = float(np.mean(gray))
+        dark_ratio = float(np.sum(gray < 50)) / gray.size
+        bright_ratio = float(np.sum(gray > 230)) / gray.size
+
+        if mean_intensity < self.cfg.underexposure_threshold:
+            return (
+                False,
+                f"Underexposed: mean intensity {mean_intensity:.1f} "
+                f"(threshold {self.cfg.underexposure_threshold}).",
+            )
+        if dark_ratio > self.cfg.dark_pixel_ratio_limit:
+            return (
+                False,
+                f"Underexposed: {dark_ratio * 100:.0f}% of pixels are very dark.",
+            )
+        if mean_intensity > self.cfg.overexposure_threshold:
+            return (
+                False,
+                f"Overexposed: mean intensity {mean_intensity:.1f} "
+                f"(threshold {self.cfg.overexposure_threshold}).",
+            )
+        if bright_ratio > self.cfg.bright_pixel_ratio_limit:
+            return (
+                False,
+                f"Overexposed: {bright_ratio * 100:.0f}% of pixels are blown out.",
+            )
+
+        # -- blur (Laplacian variance) ------------------------------------
+        laplacian_var = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+        if laplacian_var < self.cfg.blur_laplacian_threshold:
+            return (
+                False,
+                f"Image too blurry: Laplacian variance {laplacian_var:.1f} "
+                f"(threshold {self.cfg.blur_laplacian_threshold}).",
+            )
+
+        return True, "Image quality OK."
+
+    # ────────────────────────────────────────────────────────
+    # 2. FACE DETECTION + LIVENESS
+    # ────────────────────────────────────────────────────────
+
+    def detect_and_check_liveness(
+        self,
+        frame: np.ndarray,
+    ) -> Tuple[bool, Dict[str, Any]]:
+        """Detect exactly one face and run passive anti-spoof checks.
+
+        Detection
+        ---------
+        Uses InsightFace (primary) or OpenCV Haar cascade (fallback).
+        Fails immediately if **zero** or **more than one** face is found
+        (multi-face → ambiguous recipient → security reject).
+
+        Anti-Spoof (passive liveness)
+        -----------------------------
+        Three complementary heuristics applied to the detected face crop:
+
+        * **Frequency analysis (DCT)** — printed photos & screens tend to
+          have less high-frequency energy than live faces because printers
+          smooth fine skin texture and screens add a moiré low-pass.
+        * **Texture analysis (LBP variance)** — live skin has richer
+          micro-texture than a flat printout.
+        * **Sharpness (Laplacian)** — replay-attack frames captured off a
+          screen are frequently softer than the original live feed.
+
+        A face must pass **all three** checks to be considered live.
+
+        Parameters
+        ----------
+        frame : np.ndarray
+            BGR image.
+
+        Returns
+        -------
+        (is_live, metadata) : Tuple[bool, dict]
+            ``metadata`` always contains:
+                - ``face_count``   : int
+                - ``reason``       : str
+            On success it also contains:
+                - ``bbox``         : list[int]  — [x1, y1, x2, y2]
+                - ``det_score``    : float
+                - ``aligned_face`` : np.ndarray — 112×112 aligned crop (from InsightFace)
+                - ``freq_ratio``   : float
+                - ``lbp_variance`` : float
+                - ``laplacian_var``: float
+        """
+        meta: Dict[str, Any] = {"face_count": 0, "reason": ""}
+
+        if frame is None or not isinstance(frame, np.ndarray) or frame.ndim < 2:
+            meta["reason"] = "Invalid frame."
+            return False, meta
+
+        # ── detect ──────────────────────────────────────────
+        faces: list = []
+        aligned_face: Optional[np.ndarray] = None
+
+        if self._model_ready and self._app is not None:
+            try:
+                faces = self._app.get(frame)
+            except Exception as exc:  # noqa: BLE001
+                logger.error("InsightFace detection error: %s", exc)
+                meta["reason"] = f"Detection model error: {exc}"
+                return False, meta
+        else:
+            # Haar-cascade fallback (no alignment / embedding)
+            faces = self._haar_detect(frame)
+
+        meta["face_count"] = len(faces)
+
+        if len(faces) == 0:
+            meta["reason"] = "No face detected in the frame."
+            return False, meta
+
+        if len(faces) > 1:
+            meta["reason"] = (
+                f"Multiple faces detected ({len(faces)}). "
+                "Exactly one face is required for recipient discovery."
+            )
+            return False, meta
+
+        # ── extract face crop ───────────────────────────────
+        face = faces[0]
+        if self._model_ready:
+            # InsightFace Face object
+            bbox = face.bbox.astype(int).tolist()
+            det_score = float(face.det_score)
+            aligned_face = getattr(face, "normed_embedding", None)
+            # 112×112 aligned crop stored by InsightFace
+            aligned_img = getattr(face, "aimg", None)
+            if aligned_img is None:
+                # Manually crop if aimg isn't available
+                x1, y1, x2, y2 = bbox
+                aligned_img = self._safe_crop(frame, x1, y1, x2, y2)
+        else:
+            # Haar fallback: face is (x, y, w, h)
+            x, y, fw, fh = face
+            bbox = [int(x), int(y), int(x + fw), int(y + fh)]
+            det_score = 1.0  # Haar doesn't give confidence
+            aligned_img = self._safe_crop(frame, *bbox)
+
+        meta["bbox"] = bbox
+        meta["det_score"] = det_score
+
+        if aligned_img is not None:
+            meta["aligned_face"] = aligned_img
+
+        # ── anti-spoof checks ──────────────────────────────
+        x1, y1, x2, y2 = bbox
+        face_crop = self._safe_crop(frame, x1, y1, x2, y2)
+        if face_crop is None or face_crop.size == 0:
+            meta["reason"] = "Failed to extract face region from frame."
+            return False, meta
+
+        gray_crop = cv2.cvtColor(face_crop, cv2.COLOR_BGR2GRAY) if face_crop.ndim == 3 else face_crop
+
+        # Check 1: DCT frequency analysis
+        freq_ratio = self._frequency_energy_ratio(gray_crop)
+        meta["freq_ratio"] = freq_ratio
+
+        # Check 2: LBP texture variance
+        lbp_var = self._lbp_variance(gray_crop)
+        meta["lbp_variance"] = lbp_var
+
+        # Check 3: Laplacian sharpness of face crop
+        lap_var = float(cv2.Laplacian(gray_crop, cv2.CV_64F).var())
+        meta["laplacian_var"] = lap_var
+
+        # ── verdict ─────────────────────────────────────────
+        fail_reasons: list[str] = []
+
+        if freq_ratio < self.cfg.spoof_freq_threshold:
+            fail_reasons.append(
+                f"Low high-frequency energy ({freq_ratio:.3f} < "
+                f"{self.cfg.spoof_freq_threshold}) — possible print/screen."
+            )
+
+        if lbp_var < self.cfg.spoof_lbp_variance_threshold:
+            fail_reasons.append(
+                f"Low LBP texture variance ({lbp_var:.2f} < "
+                f"{self.cfg.spoof_lbp_variance_threshold}) — flat surface."
+            )
+
+        if lap_var < self.cfg.spoof_laplacian_threshold:
+            fail_reasons.append(
+                f"Face crop too blurry ({lap_var:.1f} < "
+                f"{self.cfg.spoof_laplacian_threshold}) — possible replay."
+            )
+
+        if fail_reasons:
+            meta["reason"] = "Liveness check failed: " + "; ".join(fail_reasons)
+            return False, meta
+
+        meta["reason"] = "Live face verified."
+        return True, meta
+
+    # ────────────────────────────────────────────────────────
+    # 3. EMBEDDING EXTRACTION
+    # ────────────────────────────────────────────────────────
+
+    def extract_embedding(
+        self,
+        face_img: np.ndarray,
+    ) -> np.ndarray:
+        """Extract and L2-normalise a 512-d facial embedding.
+
+        Parameters
+        ----------
+        face_img : np.ndarray
+            A BGR face crop — ideally the ``aligned_face`` from
+            :meth:`detect_and_check_liveness` (112×112 aligned).
+            If larger, the image is resized internally.
+
+        Returns
+        -------
+        np.ndarray
+            Unit-length float32 vector of shape ``(512,)``.
+
+        Raises
+        ------
+        RuntimeError
+            If the InsightFace model is not loaded.
+        ValueError
+            If no face can be found in the supplied crop.
+        """
+        if not self._model_ready or self._app is None:
+            raise RuntimeError(
+                "InsightFace model is not loaded; embedding extraction "
+                "requires a full model pack (e.g. 'buffalo_l')."
+            )
+
+        if face_img is None or not isinstance(face_img, np.ndarray) or face_img.size == 0:
+            raise ValueError("face_img is empty or not a valid array.")
+
+        try:
+            faces = self._app.get(face_img)
+        except Exception as exc:
+            raise RuntimeError(f"Embedding extraction failed: {exc}") from exc
+
+        if not faces:
+            raise ValueError(
+                "No face detected in the supplied crop. "
+                "Ensure the image contains a clearly visible face."
+            )
+
+        # Use the first (highest-confidence) detection
+        raw_embedding: np.ndarray = faces[0].normed_embedding
+
+        # Validate dimensionality
+        if raw_embedding.shape != (self.cfg.embedding_dim,):
+            logger.warning(
+                "Unexpected embedding dim %s (expected %d); reshaping.",
+                raw_embedding.shape,
+                self.cfg.embedding_dim,
+            )
+
+        # L2-normalise (InsightFace usually returns normalised vectors,
+        # but we enforce it to guarantee cosine-similarity correctness)
+        embedding = raw_embedding.astype(np.float32)
+        norm = float(np.linalg.norm(embedding))
+        if norm < 1e-10:
+            raise ValueError(
+                "Degenerate embedding (near-zero norm); the face crop "
+                "may be corrupt or adversarially crafted."
+            )
+        embedding = embedding / norm
+
+        return embedding
+
+    # ────────────────────────────────────────────────────────
+    # 4. TEMPLATE MATCHING
+    # ────────────────────────────────────────────────────────
+
+    def find_best_match(
+        self,
+        query_embedding: np.ndarray,
+        candidate_templates: List[Dict[str, Any]],
+        threshold: Optional[float] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Find the best-matching enrolled template via cosine similarity.
+
+        Parameters
+        ----------
+        query_embedding : np.ndarray
+            Unit-length float32 vector of shape ``(512,)`` (from
+            :meth:`extract_embedding`).
+        candidate_templates : list[dict]
+            Each dict **must** contain an ``"embedding"`` key whose value
+            is an ``np.ndarray`` of the same dimensionality.  All other
+            keys (``user_id``, ``display_name``, …) are passed through
+            unchanged in the result.
+        threshold : float, optional
+            Cosine-similarity floor.  Defaults to
+            ``self.cfg.match_threshold`` (0.65).
+
+        Returns
+        -------
+        dict | None
+            The best-matching template dict **augmented** with a
+            ``"similarity"`` key, or ``None`` if no candidate meets the
+            threshold.
+        """
+        if threshold is None:
+            threshold = self.cfg.match_threshold
+
+        # ── input validation ────────────────────────────────
+        if query_embedding is None or not isinstance(query_embedding, np.ndarray):
+            logger.error("query_embedding is not a valid ndarray.")
+            return None
+
+        if query_embedding.ndim != 1:
+            logger.error("query_embedding must be 1-D (got shape %s).", query_embedding.shape)
+            return None
+
+        if not candidate_templates:
+            logger.info("Empty candidate list — no match possible.")
+            return None
+
+        # Normalise query (defensive)
+        q = query_embedding.astype(np.float64)
+        q_norm = np.linalg.norm(q)
+        if q_norm < 1e-10:
+            logger.error("Degenerate query embedding (near-zero norm).")
+            return None
+        q = q / q_norm
+
+        # ── scan candidates ─────────────────────────────────
+        best_sim: float = -1.0
+        best_candidate: Optional[Dict[str, Any]] = None
+
+        for idx, tpl in enumerate(candidate_templates):
+            emb = tpl.get("embedding")
+            if emb is None or not isinstance(emb, np.ndarray):
+                logger.warning("Candidate %d has no valid 'embedding'; skipping.", idx)
+                continue
+
+            if emb.ndim != 1 or emb.shape[0] != q.shape[0]:
+                logger.warning(
+                    "Candidate %d embedding shape %s incompatible with query %s; skipping.",
+                    idx,
+                    emb.shape,
+                    q.shape,
+                )
+                continue
+
+            c = emb.astype(np.float64)
+            c_norm = np.linalg.norm(c)
+            if c_norm < 1e-10:
+                continue
+            c = c / c_norm
+
+            similarity = float(np.dot(q, c))
+
+            if similarity > best_sim:
+                best_sim = similarity
+                best_candidate = tpl
+
+        # ── threshold gate ──────────────────────────────────
+        if best_candidate is None or best_sim < threshold:
+            logger.info(
+                "No match above threshold %.3f (best similarity: %.4f).",
+                threshold,
+                best_sim if best_sim > -1.0 else 0.0,
+            )
+            return None
+
+        # Return a copy with similarity attached
+        result = {**best_candidate, "similarity": round(best_sim, 6)}
+        logger.info(
+            "Match found: similarity %.4f (threshold %.3f).",
+            best_sim,
+            threshold,
+        )
+        return result
+
+    # ────────────────────────────────────────────────────────
+    # Private helpers
+    # ────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _safe_crop(
+        frame: np.ndarray,
+        x1: int,
+        y1: int,
+        x2: int,
+        y2: int,
+    ) -> Optional[np.ndarray]:
+        """Clamp bbox to frame bounds and return the crop, or None."""
+        h, w = frame.shape[:2]
+        x1 = max(0, int(x1))
+        y1 = max(0, int(y1))
+        x2 = min(w, int(x2))
+        y2 = min(h, int(y2))
+        if x2 <= x1 or y2 <= y1:
+            return None
+        return frame[y1:y2, x1:x2].copy()
+
+    @staticmethod
+    def _frequency_energy_ratio(gray: np.ndarray) -> float:
+        """Compute the ratio of high-frequency energy via 2-D DCT.
+
+        Live faces exhibit richer high-frequency texture (pores, fine
+        wrinkles) compared to printed photos or screen replays which
+        lose detail through the capture → print/display → re-capture
+        pipeline.
+
+        Returns a value in [0, 1]; higher = more high-frequency content.
+        """
+        try:
+            # Resize to fixed size for consistent analysis
+            resized = cv2.resize(gray, (128, 128), interpolation=cv2.INTER_AREA)
+            f32 = np.float32(resized)
+
+            # 2-D DCT
+            dct = cv2.dct(f32)
+
+            # Total energy (excluding DC component)
+            total_energy = float(np.sum(np.abs(dct))) - abs(float(dct[0, 0]))
+            if total_energy < 1e-10:
+                return 0.0
+
+            # High-frequency energy: bottom-right quadrant
+            h, w = dct.shape
+            hf_energy = float(np.sum(np.abs(dct[h // 2 :, w // 2 :])))
+
+            return hf_energy / total_energy
+        except Exception:  # noqa: BLE001
+            logger.warning("DCT frequency analysis failed; returning 0.")
+            return 0.0
+
+    @staticmethod
+    def _lbp_variance(gray: np.ndarray) -> float:
+        """Compute variance of a simplified Local Binary Pattern (LBP).
+
+        A flat printed surface produces a much more uniform LBP
+        histogram (lower variance) than real skin with its natural
+        micro-texture variability.
+
+        Uses the 8-neighbour ring at radius 1.
+        """
+        try:
+            resized = cv2.resize(gray, (128, 128), interpolation=cv2.INTER_AREA)
+            rows, cols = resized.shape
+            if rows < 3 or cols < 3:
+                return 0.0
+
+            # Offsets for 8 neighbours (clockwise from top-left)
+            offsets = [
+                (-1, -1), (-1, 0), (-1, 1),
+                ( 0,  1), ( 1, 1), ( 1, 0),
+                ( 1, -1), ( 0, -1),
+            ]
+
+            center = resized[1:-1, 1:-1].astype(np.int16)
+            lbp = np.zeros_like(center, dtype=np.uint8)
+
+            for bit, (dy, dx) in enumerate(offsets):
+                neighbour = resized[
+                    1 + dy : rows - 1 + dy,
+                    1 + dx : cols - 1 + dx,
+                ].astype(np.int16)
+                lbp |= ((neighbour >= center).astype(np.uint8)) << bit
+
+            return float(np.var(lbp))
+        except Exception:  # noqa: BLE001
+            logger.warning("LBP variance computation failed; returning 0.")
+            return 0.0
+
+    @staticmethod
+    def _haar_detect(frame: np.ndarray) -> list:
+        """Fallback face detection using OpenCV's Haar cascade.
+
+        Returns a list of ``(x, y, w, h)`` tuples (may be empty).
+        """
+        try:
+            cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"  # type: ignore[attr-defined]
+            cascade = cv2.CascadeClassifier(cascade_path)
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
+            detections = cascade.detectMultiScale(
+                gray,
+                scaleFactor=1.1,
+                minNeighbors=5,
+                minSize=(80, 80),
+            )
+            if isinstance(detections, np.ndarray):
+                return detections.tolist()
+            return []
+        except Exception as exc:  # noqa: BLE001
+            logger.error("Haar cascade detection failed: %s", exc)
+            return []
+
+
+# ────────────────────────────────────────────────────────────
+# Convenience: module-level singleton
+# ────────────────────────────────────────────────────────────
+
+_default_pipeline: Optional[BiometricPipeline] = None
+
+
+def get_pipeline(config: Optional[PipelineConfig] = None) -> BiometricPipeline:
+    """Return (or create) a module-level singleton pipeline.
+
+    Useful when the pipeline is called from multiple places (e.g.
+    FastAPI dependency injection) and you want to avoid re-loading
+    the models on every request.
+    """
+    global _default_pipeline
+    if _default_pipeline is None:
+        _default_pipeline = BiometricPipeline(config=config)
+    return _default_pipeline

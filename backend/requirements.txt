@@ -1,0 +1,30 @@
+# Face-to-Pay API — Python dependencies
+# Install with:  pip install -r requirements.txt
+
+# ── Web framework ──────────────────────────────────────────
+fastapi>=0.111.0,<1.0.0
+uvicorn[standard]>=0.29.0,<1.0.0
+python-multipart>=0.0.9       # required for Form / UploadFile parsing
+
+# ── Database ───────────────────────────────────────────────
+sqlalchemy>=2.0.30,<3.0.0
+psycopg2-binary>=2.9.9         # PostgreSQL adapter (binary wheel, no libpq build needed)
+
+# ── Data validation ────────────────────────────────────────
+pydantic>=2.7.0,<3.0.0
+
+# ── Computer vision / biometrics ──────────────────────────
+opencv-python-headless>=4.9.0  # headless: no GUI deps (server-safe)
+numpy>=1.26.0,<3.0.0
+insightface>=0.7.3             # face detection, alignment, embedding (ArcFace)
+onnxruntime>=1.18.0            # ONNX runtime backend for InsightFace (CPU)
+# onnxruntime-gpu>=1.18.0      # uncomment for GPU inference
+
+# ── Security ───────────────────────────────────────────────
+bcrypt>=4.1.3                  # PIN hashing
+
+# ── Dev / test ─────────────────────────────────────────────
+pytest>=8.2.0
+pytest-asyncio>=0.23.0
+httpx>=0.27.0                  # async test client for FastAPI (via TestClient)
+
