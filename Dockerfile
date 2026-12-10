@@ -20,7 +20,16 @@ ENV HOME=/app \
     PORT=8000
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends build-essential libglib2.0-0 libgomp1 \
+    && apt-get install -y --no-install-recommends \
+        build-essential \
+        libgl1 \
+        libglib2.0-0 \
+        libgomp1 \
+        libsm6 \
+        libx11-6 \
+        libxcb1 \
+        libxext6 \
+        libxrender1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY backend/requirements.txt ./backend/requirements.txt
