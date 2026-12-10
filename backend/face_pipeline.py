@@ -49,22 +49,29 @@ class PipelineConfig:
     dark_pixel_ratio_limit: float = 0.50                   # >50 % pixels < 50 → underexposed
     bright_pixel_ratio_limit: float = 0.50                 # >50 % pixels > 230 → overexposed
 
-    # ── face detection ───────────────────────────────────────
+    # ── face detection & pose ────────────────────────────────
     detection_model: str = "buffalo_l"                     # InsightFace model pack
     detection_ctx_id: int = 0                              # -1 = CPU, 0 = GPU:0
     detection_det_size: Tuple[int, int] = (640, 640)       # input size for detector
-    detection_det_thresh: float = 0.5                      # min face-detection confidence
+    detection_det_thresh: float = 0.65                     # min face-detection confidence
+    min_face_size: int = 80                                # min face bbox width/height (px)
+    max_pose_yaw: float = 30.0                             # max horizontal head turn (deg)
+    max_pose_pitch: float = 25.0                           # max vertical head tilt (deg)
+    max_pose_roll: float = 25.0                            # max in-plane head tilt (deg)
 
-    # ── liveness / anti-spoof ────────────────────────────────
+    # ── liveness / anti-spoof / eye openness ─────────────────
     spoof_freq_threshold: float = 0.005                    # high-freq energy ratio floor
     spoof_lbp_variance_threshold: float = 12.0             # LBP texture variance floor
     spoof_laplacian_threshold: float = 8.0                 # face-crop blur threshold
+    eye_openness_min_score: float = 0.030                  # min sclera-iris dip per eye
+    eye_openness_mean_score: float = 0.045                 # min average dip across both eyes
 
     # ── embedding ────────────────────────────────────────────
     embedding_dim: int = 512
 
     # ── matching ─────────────────────────────────────────────
     match_threshold: float = 0.65                          # cosine-similarity floor
+    min_match_margin: float = 0.05                         # min gap over 2nd-best match
 
 
 # ────────────────────────────────────────────────────────────
@@ -312,11 +319,22 @@ class BiometricPipeline:
             # InsightFace Face object
             bbox = face.bbox.astype(int).tolist()
             det_score = float(face.det_score)
-            aligned_face = getattr(face, "normed_embedding", None)
-            # 112×112 aligned crop stored by InsightFace
+            normed_emb = getattr(face, "normed_embedding", None)
+            if isinstance(normed_emb, np.ndarray) and normed_emb.shape == (self.cfg.embedding_dim,):
+                e = normed_emb.astype(np.float32)
+                e_norm = float(np.linalg.norm(e))
+                if e_norm > 1e-10:
+                    meta["embedding"] = e / e_norm
+
+            # True 5-point similarity-aligned 112x112 crop for recognition
             aligned_img = getattr(face, "aimg", None)
+            if aligned_img is None and getattr(face, "kps", None) is not None:
+                try:
+                    from insightface.utils import face_align  # type: ignore[import-untyped]
+                    aligned_img = face_align.norm_crop(frame, face.kps, image_size=112)
+                except Exception:  # noqa: BLE001
+                    aligned_img = None
             if aligned_img is None:
-                # Manually crop if aimg isn't available
                 x1, y1, x2, y2 = bbox
                 aligned_img = self._safe_crop(frame, x1, y1, x2, y2)
         else:
@@ -332,8 +350,24 @@ class BiometricPipeline:
         if aligned_img is not None:
             meta["aligned_face"] = aligned_img
 
-        # ── anti-spoof checks ──────────────────────────────
+        # ── anti-spoof + pose + eye-openness checks ────────
         x1, y1, x2, y2 = bbox
+        face_w = x2 - x1
+        face_h = y2 - y1
+        if face_w < self.cfg.min_face_size or face_h < self.cfg.min_face_size:
+            meta["reason"] = (
+                f"Face too small ({face_w}×{face_h} px, minimum {self.cfg.min_face_size}×{self.cfg.min_face_size}). "
+                "Move closer to the camera."
+            )
+            return False, meta
+
+        if det_score < self.cfg.detection_det_thresh:
+            meta["reason"] = (
+                f"Low face detection confidence ({det_score:.2f} < {self.cfg.detection_det_thresh:.2f}). "
+                "Improve lighting and face the camera."
+            )
+            return False, meta
+
         face_crop = self._safe_crop(frame, x1, y1, x2, y2)
         if face_crop is None or face_crop.size == 0:
             meta["reason"] = "Failed to extract face region from frame."
@@ -355,6 +389,29 @@ class BiometricPipeline:
 
         # ── verdict ─────────────────────────────────────────
         fail_reasons: list[str] = []
+
+        if self._model_ready:
+            # Check 4: Frontal head pose gate (improves matching accuracy & eye visibility)
+            pose = getattr(face, "pose", None)
+            if pose is not None and len(pose) >= 3:
+                pitch, yaw, roll = float(pose[0]), float(pose[1]), float(pose[2])
+                meta["pose"] = [round(pitch, 1), round(yaw, 1), round(roll, 1)]
+                if (
+                    abs(yaw) > self.cfg.max_pose_yaw
+                    or abs(pitch) > self.cfg.max_pose_pitch
+                    or abs(roll) > self.cfg.max_pose_roll
+                ):
+                    fail_reasons.append(
+                        f"Please look directly at the camera (head angle yaw={yaw:.0f}°, pitch={pitch:.0f}°, roll={roll:.0f}°)."
+                    )
+
+            # Check 5: Both eyes open (rejects closed eyes, winking, or obscured eyes)
+            eye_ok, eye_meta = self._check_eyes_open(frame, face, bbox)
+            meta.update(eye_meta)
+            if not eye_ok:
+                fail_reasons.append(
+                    "Eyes appear closed — please keep both eyes open and look directly at the camera."
+                )
 
         if freq_ratio < self.cfg.spoof_freq_threshold:
             fail_reasons.append(
@@ -419,19 +476,32 @@ class BiometricPipeline:
         if face_img is None or not isinstance(face_img, np.ndarray) or face_img.size == 0:
             raise ValueError("face_img is empty or not a valid array.")
 
-        try:
-            faces = self._app.get(face_img)
-        except Exception as exc:
-            raise RuntimeError(f"Embedding extraction failed: {exc}") from exc
+        # Direct recognition inference when given an already-aligned 112x112 crop
+        app_models = getattr(self._app, "models", None)
+        if (
+            face_img.shape[:2] == (112, 112)
+            and isinstance(app_models, dict)
+            and "recognition" in app_models
+        ):
+            try:
+                feat = app_models["recognition"].get_feat(face_img)
+                raw_embedding = np.asarray(feat).reshape(-1)
+            except Exception as exc:
+                raise RuntimeError(f"Embedding extraction failed: {exc}") from exc
+        else:
+            try:
+                faces = self._app.get(face_img)
+            except Exception as exc:
+                raise RuntimeError(f"Embedding extraction failed: {exc}") from exc
 
-        if not faces:
-            raise ValueError(
-                "No face detected in the supplied crop. "
-                "Ensure the image contains a clearly visible face."
-            )
+            if not faces:
+                raise ValueError(
+                    "No face detected in the supplied crop. "
+                    "Ensure the image contains a clearly visible face."
+                )
 
-        # Use the first (highest-confidence) detection
-        raw_embedding: np.ndarray = faces[0].normed_embedding
+            # Use the first (highest-confidence) detection
+            raw_embedding = faces[0].normed_embedding
 
         # Validate dimensionality
         if raw_embedding.shape != (self.cfg.embedding_dim,):
@@ -513,6 +583,7 @@ class BiometricPipeline:
 
         # ── scan candidates ─────────────────────────────────
         best_sim: float = -1.0
+        second_best_sim: float = -1.0
         best_candidate: Optional[Dict[str, Any]] = None
 
         for idx, tpl in enumerate(candidate_templates):
@@ -539,15 +610,28 @@ class BiometricPipeline:
             similarity = float(np.dot(q, c))
 
             if similarity > best_sim:
+                second_best_sim = best_sim
                 best_sim = similarity
                 best_candidate = tpl
+            elif similarity > second_best_sim:
+                second_best_sim = similarity
 
-        # ── threshold gate ──────────────────────────────────
+        # ── threshold & ambiguity gate ───────────────────────
         if best_candidate is None or best_sim < threshold:
             logger.info(
                 "No match above threshold %.3f (best similarity: %.4f).",
                 threshold,
                 best_sim if best_sim > -1.0 else 0.0,
+            )
+            return None
+
+        if second_best_sim > -1.0 and (best_sim - second_best_sim) < self.cfg.min_match_margin:
+            logger.info(
+                "Ambiguous match rejected: best=%.4f, second=%.4f, margin=%.4f < %.4f.",
+                best_sim,
+                second_best_sim,
+                best_sim - second_best_sim,
+                self.cfg.min_match_margin,
             )
             return None
 
@@ -563,6 +647,88 @@ class BiometricPipeline:
     # ────────────────────────────────────────────────────────
     # Private helpers
     # ────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _extract_eye_patch(
+        frame: np.ndarray,
+        p_left: np.ndarray,
+        p_right: np.ndarray,
+        out_w: int = 40,
+        out_h: int = 16,
+    ) -> Optional[np.ndarray]:
+        """Warp an eye region horizontally between its two corners."""
+        v_src = p_right - p_left
+        len_src = float(np.linalg.norm(v_src))
+        if len_src < 4.0:
+            return None
+        scale = (out_w - 8.0) / len_src
+        ang = float(-np.arctan2(v_src[1], v_src[0]))
+        c, s = math.cos(ang) * scale, math.sin(ang) * scale
+        tx = 4.0 - (c * float(p_left[0]) - s * float(p_left[1]))
+        ty = (out_h / 2.0) - (s * float(p_left[0]) + c * float(p_left[1]))
+        mat = np.array([[c, -s, tx], [s, c, ty]], dtype=np.float32)
+        return cv2.warpAffine(
+            frame,
+            mat,
+            (out_w, out_h),
+            flags=cv2.INTER_LINEAR,
+            borderMode=cv2.BORDER_REPLICATE,
+        )
+
+    @staticmethod
+    def _eye_open_score(patch_bgr: Optional[np.ndarray], cheek_med: float) -> float:
+        """Measure sclera-iris-sclera horizontal U-dip normalised by skin brightness."""
+        if patch_bgr is None or patch_bgr.size == 0:
+            return 0.0
+        gray = cv2.cvtColor(patch_bgr, cv2.COLOR_BGR2GRAY).astype(np.float32) if patch_bgr.ndim == 3 else patch_bgr.astype(np.float32)
+        slit = gray[4:12, 6:34]
+        if slit.shape[0] < 6 or slit.shape[1] < 24:
+            return 0.0
+        prof = np.mean(slit[1:7, :], axis=0)
+        left_flank = float(np.percentile(prof[:9], 75))
+        right_flank = float(np.percentile(prof[-9:], 75))
+        mid_min = float(np.min(prof[7:21]))
+        u_dip = min(left_flank, right_flank) - mid_min
+        return u_dip / max(cheek_med, 30.0)
+
+    def _check_eyes_open(
+        self,
+        frame: np.ndarray,
+        face: Any,
+        bbox: List[int],
+    ) -> Tuple[bool, Dict[str, Any]]:
+        """Verify both eyes are open using eye-corner-aligned iris/sclera contrast."""
+        lmk = getattr(face, "landmark_2d_106", None)
+        if lmk is None or len(lmk) < 94:
+            return False, {"eye_open_left": 0.0, "eye_open_right": 0.0, "eye_open_min": 0.0}
+
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
+        x1, y1, x2, y2 = bbox
+        h_img, w_img = gray.shape[:2]
+        cy1 = max(0, y1 + int((y2 - y1) * 0.55))
+        cy2 = min(h_img, y1 + int((y2 - y1) * 0.75))
+        cx1 = max(0, x1 + int((x2 - x1) * 0.20))
+        cx2 = min(w_img, x1 + int((x2 - x1) * 0.80))
+        cheek = gray[cy1:cy2, cx1:cx2]
+        cheek_med = float(np.median(cheek)) if cheek.size else 128.0
+
+        patch_l = self._extract_eye_patch(frame, np.asarray(lmk[35]), np.asarray(lmk[39]))
+        patch_r = self._extract_eye_patch(frame, np.asarray(lmk[89]), np.asarray(lmk[93]))
+        score_l = self._eye_open_score(patch_l, cheek_med)
+        score_r = self._eye_open_score(patch_r, cheek_med)
+        min_score = min(score_l, score_r)
+        mean_score = (score_l + score_r) / 2.0
+
+        eye_meta = {
+            "eye_open_left": round(score_l, 4),
+            "eye_open_right": round(score_r, 4),
+            "eye_open_min": round(min_score, 4),
+        }
+        is_open = (
+            min_score >= self.cfg.eye_openness_min_score
+            and mean_score >= self.cfg.eye_openness_mean_score
+        )
+        return is_open, eye_meta
 
     @staticmethod
     def _safe_crop(

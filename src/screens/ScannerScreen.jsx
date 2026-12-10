@@ -11,7 +11,7 @@ import { identifyFace } from '../services/api';
 
 const PHASE_COPY = {
   READY: {
-    text: "Center the recipient's face inside the oval",
+    text: "Center the recipient's face inside the oval with both eyes open",
     badge: 'bg-gray-900/85 text-gray-100 border border-white/15',
   },
   VERIFYING: {

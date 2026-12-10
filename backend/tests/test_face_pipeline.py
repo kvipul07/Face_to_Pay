@@ -196,6 +196,91 @@ class TestDetectAndCheckLiveness:
         assert "lbp_variance" in meta
         assert "laplacian_var" in meta
 
+    def _mock_insight_face(
+        self,
+        *,
+        pose=(0.0, 0.0, 0.0),
+        det_score: float = 0.92,
+        bbox=(200, 100, 400, 340),
+    ) -> MagicMock:
+        face = MagicMock()
+        face.bbox = np.array(bbox, dtype=np.float32)
+        face.det_score = det_score
+        face.pose = np.array(pose, dtype=np.float32)
+        face.aimg = None
+        face.kps = None
+        face.normed_embedding = _make_embedding(seed=11)
+        lmk = np.zeros((106, 2), dtype=np.float32)
+        lmk[35] = [245.0, 185.0]
+        lmk[39] = [285.0, 185.0]
+        lmk[89] = [315.0, 185.0]
+        lmk[93] = [355.0, 185.0]
+        face.landmark_2d_106 = lmk
+        return face
+
+    def test_closed_eyes_rejected(self, pipe: BiometricPipeline) -> None:
+        """Closed eyes (uniform skin over eye sockets) must fail liveness."""
+        frame = np.random.randint(135, 145, (480, 640, 3), dtype=np.uint8)
+        # Keep textured face perimeter to pass texture checks while eyes remain closed skin
+        for y in range(110, 330, 8):
+            cv2.line(frame, (210, y), (225, y), (80, 80, 80), 1)
+            cv2.line(frame, (375, y), (390, y), (80, 80, 80), 1)
+        mock_face = self._mock_insight_face()
+        pipe._model_ready = True
+        pipe._app = MagicMock()
+        pipe._app.get.return_value = [mock_face]
+
+        ok, meta = pipe.detect_and_check_liveness(frame)
+        assert ok is False
+        assert "closed" in meta["reason"].lower()
+
+    def test_open_eyes_pass(self, pipe: BiometricPipeline) -> None:
+        """Open eyes (bright sclera flanking dark iris) pass eye-openness check."""
+        frame = np.full((480, 640, 3), 140, dtype=np.uint8)
+        for y in range(110, 330, 8):
+            cv2.line(frame, (210, y), (225, y), (60, 60, 60), 2)
+            cv2.line(frame, (375, y), (390, y), (60, 60, 60), 2)
+        # Draw left & right open eyes: white sclera with dark central iris
+        for cx in (265, 335):
+            cv2.ellipse(frame, (cx, 185), (18, 8), 0, 0, 360, (235, 235, 235), -1)
+            cv2.circle(frame, (cx, 185), 6, (25, 25, 25), -1)
+
+        mock_face = self._mock_insight_face()
+        pipe._model_ready = True
+        pipe._app = MagicMock()
+        pipe._app.get.return_value = [mock_face]
+
+        ok, meta = pipe.detect_and_check_liveness(frame)
+        assert ok is True, meta["reason"]
+        assert meta["eye_open_min"] >= pipe.cfg.eye_openness_min_score
+
+    def test_extreme_head_pose_rejected(self, pipe: BiometricPipeline) -> None:
+        """Sideways head pose must fail liveness to protect matching accuracy."""
+        frame = np.full((480, 640, 3), 140, dtype=np.uint8)
+        for cx in (265, 335):
+            cv2.ellipse(frame, (cx, 185), (18, 8), 0, 0, 360, (235, 235, 235), -1)
+            cv2.circle(frame, (cx, 185), 6, (25, 25, 25), -1)
+        mock_face = self._mock_insight_face(pose=(0.0, 48.0, 0.0))
+        pipe._model_ready = True
+        pipe._app = MagicMock()
+        pipe._app.get.return_value = [mock_face]
+
+        ok, meta = pipe.detect_and_check_liveness(frame)
+        assert ok is False
+        assert "angle" in meta["reason"].lower()
+
+    def test_small_face_rejected(self, pipe: BiometricPipeline) -> None:
+        """Tiny distant face bbox (< min_face_size) must be rejected."""
+        frame = np.full((480, 640, 3), 140, dtype=np.uint8)
+        mock_face = self._mock_insight_face(bbox=(200, 100, 240, 145))
+        pipe._model_ready = True
+        pipe._app = MagicMock()
+        pipe._app.get.return_value = [mock_face]
+
+        ok, meta = pipe.detect_and_check_liveness(frame)
+        assert ok is False
+        assert "too small" in meta["reason"].lower()
+
 
 # ────────────────────────────────────────────────────────────
 # 3. extract_embedding
@@ -312,6 +397,23 @@ class TestFindBestMatch:
     def test_2d_query_rejected(self, pipe: BiometricPipeline) -> None:
         q = np.random.randn(2, 512).astype(np.float32)
         result = pipe.find_best_match(q, [{"embedding": _make_embedding()}])
+        assert result is None
+
+    def test_ambiguous_close_candidates_rejected(self, pipe: BiometricPipeline) -> None:
+        """Top-2 candidates within min_match_margin must be rejected as ambiguous."""
+        q = _make_embedding(seed=10)
+        noise1 = _make_embedding(seed=99)
+        noise2 = _make_embedding(seed=100)
+        c1 = q + 0.25 * noise1
+        c1 = c1 / np.linalg.norm(c1)
+        c2 = q + 0.27 * noise2
+        c2 = c2 / np.linalg.norm(c2)
+
+        result = pipe.find_best_match(
+            q,
+            [{"user_id": "u1", "embedding": c1}, {"user_id": "u2", "embedding": c2}],
+            threshold=0.5,
+        )
         assert result is None
 
 

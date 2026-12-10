@@ -206,6 +206,7 @@ app.add_middleware(
         "http://127.0.0.1:3001",
         "http://localhost:8000",
         "http://127.0.0.1:8000",
+        "https://kvipul07.github.io",
         *_extra_origins,
     ],
     allow_credentials=True,
@@ -284,8 +285,19 @@ def _decode_image(raw: bytes) -> np.ndarray:
     return frame
 
 
-def _extract_embedding_robust(pipeline: Any, aligned_face: np.ndarray, full_frame: np.ndarray) -> np.ndarray:
-    """Extract embedding from aligned crop, falling back to full frame if tight crop fails re-detection."""
+def _extract_embedding_robust(
+    pipeline: Any,
+    aligned_face: np.ndarray,
+    full_frame: np.ndarray,
+    liveness_meta: Optional[Dict[str, Any]] = None,
+) -> np.ndarray:
+    """Use pre-extracted aligned embedding from liveness when available, else extract."""
+    if liveness_meta is not None:
+        cached_emb = liveness_meta.get("embedding")
+        if isinstance(cached_emb, np.ndarray) and cached_emb.ndim == 1 and cached_emb.size > 0:
+            norm = float(np.linalg.norm(cached_emb))
+            if norm > 1e-10:
+                return cached_emb.astype(np.float32) / norm
     try:
         return pipeline.extract_embedding(aligned_face)
     except ValueError:
@@ -427,7 +439,7 @@ async def enroll(
         aligned_face = frame
 
     try:
-        embedding: np.ndarray = _extract_embedding_robust(pipeline, aligned_face, frame)
+        embedding: np.ndarray = _extract_embedding_robust(pipeline, aligned_face, frame, liveness_meta)
     except (RuntimeError, ValueError) as exc:
         raise _problem(
             status.HTTP_400_BAD_REQUEST,
@@ -477,7 +489,7 @@ async def enroll(
                 "embedding_encrypted": True,
                 "liveness_meta": {
                     k: v for k, v in liveness_meta.items()
-                    if k not in ("aligned_face",)
+                    if k not in ("aligned_face", "embedding")
                 },
             },
         )
@@ -631,7 +643,7 @@ async def identify(
 
     aligned_face = liveness_meta.get("aligned_face", frame)
     try:
-        query_emb: np.ndarray = _extract_embedding_robust(pipeline, aligned_face, frame)
+        query_emb: np.ndarray = _extract_embedding_robust(pipeline, aligned_face, frame, liveness_meta)
     except (RuntimeError, ValueError) as exc:
         raise _problem(
             status.HTTP_400_BAD_REQUEST,
