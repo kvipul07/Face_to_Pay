@@ -26,6 +26,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Index,
+    Integer,
     LargeBinary,
     Numeric,
     String,
@@ -92,7 +93,12 @@ class User(Base):
     )
     display_name: Mapped[str] = mapped_column(String(120), nullable=False)
     status: Mapped[UserStatus] = mapped_column(
-        Enum(UserStatus, name="user_status", create_type=False),
+        Enum(
+            UserStatus,
+            name="user_status",
+            create_type=False,
+            values_callable=lambda obj: [e.value for e in obj],
+        ),
         nullable=False,
         default=UserStatus.ACTIVE,
         server_default="active",
@@ -254,7 +260,12 @@ class Wallet(Base):
         server_default=text("0.00"),
     )
     status: Mapped[WalletStatus] = mapped_column(
-        Enum(WalletStatus, name="wallet_status", create_type=False),
+        Enum(
+            WalletStatus,
+            name="wallet_status",
+            create_type=False,
+            values_callable=lambda obj: [e.value for e in obj],
+        ),
         nullable=False,
         default=WalletStatus.ACTIVE,
         server_default="active",
@@ -315,7 +326,12 @@ class Transaction(Base):
         unique=True,
     )
     status: Mapped[TxnStatus] = mapped_column(
-        Enum(TxnStatus, name="txn_status", create_type=False),
+        Enum(
+            TxnStatus,
+            name="txn_status",
+            create_type=False,
+            values_callable=lambda obj: [e.value for e in obj],
+        ),
         nullable=False,
         default=TxnStatus.PENDING,
         server_default="pending",
@@ -438,3 +454,35 @@ class RiskFlag(Base):
 
     def __repr__(self) -> str:
         return f"<RiskFlag {self.flag_id!s:.8}… {self.reason_code} score={self.score:.2f}>"
+
+
+# ────────────────────────────────────────────────────────────
+# 8. SECURITY STATE TABLES (PINs, Lockouts, Single-Use Nonces)
+# ────────────────────────────────────────────────────────────
+
+class UserPin(Base):
+    """Persistent bcrypt-hashed wallet PIN (one per enrolled user)."""
+
+    __tablename__ = "user_pins"
+
+    user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    pin_hash: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+
+
+class PinLockout(Base):
+    """Persistent brute-force lockout state per user."""
+
+    __tablename__ = "pin_lockouts"
+
+    user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    fail_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    locked_until: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+
+
+class UsedScanNonce(Base):
+    """Consumed single-use biometric scan token JTIs."""
+
+    __tablename__ = "used_scan_nonces"
+
+    jti: Mapped[str] = mapped_column(String(64), primary_key=True)
+    expires_at: Mapped[float] = mapped_column(Float, nullable=False)

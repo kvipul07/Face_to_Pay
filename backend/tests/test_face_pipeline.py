@@ -119,6 +119,25 @@ class TestCheckImageQuality:
         assert ok is True
         assert "OK" in reason
 
+    def test_webcam_soft_frame_passes(self, pipe: BiometricPipeline) -> None:
+        """Typical webcam frame (Laplacian variance ~15-25) should pass quality check."""
+        rng = np.random.RandomState(42)
+        frame = rng.randint(60, 200, (480, 640, 3), dtype=np.uint8)
+        soft = cv2.GaussianBlur(frame, (7, 7), 0)
+        lap = float(cv2.Laplacian(cv2.cvtColor(soft, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var())
+        assert 10.0 <= lap < 30.0
+        ok, reason = pipe.check_image_quality(soft)
+        assert ok is True, reason
+
+    def test_portrait_bokeh_background_passes(self, pipe: BiometricPipeline) -> None:
+        """Portrait with smooth background and sharp central subject should pass."""
+        frame = np.full((480, 640, 3), 140, dtype=np.uint8)
+        cv2.rectangle(frame, (240, 160), (400, 320), (60, 60, 60), 2)
+        for y in range(175, 310, 12):
+            cv2.line(frame, (255, y), (385, y), (200, 200, 200), 1)
+        ok, reason = pipe.check_image_quality(frame)
+        assert ok is True, reason
+
     def test_grayscale_input(self, pipe: BiometricPipeline) -> None:
         """Grayscale frames (2-D arrays) should also work."""
         gray = np.random.randint(60, 200, (480, 640), dtype=np.uint8)

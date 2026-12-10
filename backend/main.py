@@ -127,11 +127,17 @@ logging.basicConfig(level=logging.INFO)
 def _ensure_sqlite_schema() -> None:
     """Create ORM tables automatically on file-backed SQLite dev runs.
 
-    Tests manage tables via ``conftest.py`` with ``sqlite://`` in-memory, so
-    this skips pure in-memory URLs and only initialises persistent SQLite DBs.
+    For PostgreSQL, ensures the auxiliary security tables exist (core tables
+    are managed by ``V001__face_to_pay_schema.sql``).
     """
     db_url = os.getenv("DATABASE_URL", db_module.DATABASE_URL)
-    if not db_url.startswith("sqlite") or db_url in ("sqlite://", "sqlite:///:memory:"):
+    if db_url in ("sqlite://", "sqlite:///:memory:"):
+        return
+
+    if not db_url.startswith("sqlite"):
+        with db_module.SessionLocal() as s:
+            ensure_pin_table(s)
+            s.commit()
         return
 
     pg_defaults = {"gen_random_uuid()", "'{}'::jsonb"}
@@ -150,7 +156,7 @@ def _ensure_sqlite_schema() -> None:
         for col, original_sd in patched:
             col.server_default = original_sd
 
-    # Also ensure persistent PIN table exists
+    # Also ensure persistent security tables exist
     with db_module.SessionLocal() as s:
         ensure_pin_table(s)
         s.commit()
@@ -187,13 +193,20 @@ app = FastAPI(
     redoc_url="/redoc",
 )
 
+_extra_origins = [
+    o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
         "http://localhost:3000",
         "http://127.0.0.1:3000",
+        "http://localhost:3001",
+        "http://127.0.0.1:3001",
         "http://localhost:8000",
         "http://127.0.0.1:8000",
+        *_extra_origins,
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -515,7 +528,7 @@ def verify_payer_pin(
     db: Session = Depends(get_db),
 ) -> VerifyPinResponse:
     """Verify a user's PIN before unlocking their wallet session in the UI."""
-    locked, retry_after = is_pin_locked(body.user_id)
+    locked, retry_after = is_pin_locked(body.user_id, db=db)
     if locked:
         raise _problem(
             status.HTTP_429_TOO_MANY_REQUESTS,
@@ -536,7 +549,7 @@ def verify_payer_pin(
         )
 
     if not verify_pin(body.user_id, body.auth_pin, db=db):
-        now_locked, remaining, retry_secs = record_pin_failure(body.user_id)
+        now_locked, remaining, retry_secs = record_pin_failure(body.user_id, db=db)
         _write_audit(
             db,
             actor_id=body.user_id,
@@ -557,7 +570,7 @@ def verify_payer_pin(
             reason_code="INVALID_PIN",
         )
 
-    reset_pin_failures(body.user_id)
+    reset_pin_failures(body.user_id, db=db)
     return VerifyPinResponse(
         verified=True,
         user_id=user.user_id,
@@ -740,7 +753,7 @@ def transfer(
     Atomic demo-credit transfer between two enrolled wallets with multi-layer security.
     """
     # ── 1. PIN lockout + verification ────────────────────────
-    locked, retry_after = is_pin_locked(body.sender_id)
+    locked, retry_after = is_pin_locked(body.sender_id, db=db)
     if locked:
         _write_audit(
             db,
@@ -757,7 +770,7 @@ def transfer(
         )
 
     if not verify_pin(body.sender_id, body.auth_pin, db=db):
-        now_locked, remaining, retry_secs = record_pin_failure(body.sender_id)
+        now_locked, remaining, retry_secs = record_pin_failure(body.sender_id, db=db)
         _write_audit(
             db,
             actor_id=body.sender_id,
@@ -781,7 +794,7 @@ def transfer(
             reason_code="INVALID_PIN",
         )
 
-    reset_pin_failures(body.sender_id)
+    reset_pin_failures(body.sender_id, db=db)
 
     # ── 2. Idempotency check ─────────────────────────────────
     existing_txn: Transaction | None = db.execute(
@@ -811,7 +824,7 @@ def transfer(
     scan_token_verified = False
     if body.scan_token is not None:
         tok_ok, tok_msg = verify_scan_token(
-            body.scan_token, body.receiver_id, consume=True
+            body.scan_token, body.receiver_id, consume=True, db=db
         )
         if not tok_ok:
             _write_audit(

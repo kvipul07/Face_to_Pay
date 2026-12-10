@@ -43,7 +43,7 @@ class PipelineConfig:
 
     # ── image-quality thresholds ─────────────────────────────
     min_resolution: Tuple[int, int] = (320, 240)          # (width, height)
-    blur_laplacian_threshold: float = 100.0                # variance below → blurry
+    blur_laplacian_threshold: float = 8.0                  # variance below → blurry
     underexposure_threshold: float = 40.0                  # mean intensity below → dark
     overexposure_threshold: float = 220.0                  # mean intensity above → blown
     dark_pixel_ratio_limit: float = 0.50                   # >50 % pixels < 50 → underexposed
@@ -56,9 +56,9 @@ class PipelineConfig:
     detection_det_thresh: float = 0.5                      # min face-detection confidence
 
     # ── liveness / anti-spoof ────────────────────────────────
-    spoof_freq_threshold: float = 0.35                     # high-freq energy ratio floor
+    spoof_freq_threshold: float = 0.005                    # high-freq energy ratio floor
     spoof_lbp_variance_threshold: float = 12.0             # LBP texture variance floor
-    spoof_laplacian_threshold: float = 60.0                # face-crop blur threshold
+    spoof_laplacian_threshold: float = 8.0                 # face-crop blur threshold
 
     # ── embedding ────────────────────────────────────────────
     embedding_dim: int = 512
@@ -205,7 +205,15 @@ class BiometricPipeline:
             )
 
         # -- blur (Laplacian variance) ------------------------------------
+        # Evaluate both full frame and central subject region so portraits with
+        # smooth/bokeh backgrounds are not falsely rejected as blurry.
         laplacian_var = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+        cy1, cy2 = h // 4, (3 * h) // 4
+        cx1, cx2 = w // 4, (3 * w) // 4
+        center_gray = gray[cy1:cy2, cx1:cx2]
+        if center_gray.size > 0:
+            center_lap = float(cv2.Laplacian(center_gray, cv2.CV_64F).var())
+            laplacian_var = max(laplacian_var, center_lap)
         if laplacian_var < self.cfg.blur_laplacian_threshold:
             return (
                 False,

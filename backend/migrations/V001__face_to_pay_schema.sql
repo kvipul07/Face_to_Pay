@@ -185,7 +185,29 @@ CREATE INDEX IF NOT EXISTS idx_risk_status
 COMMENT ON TABLE risk_flags IS 'Per-transaction fraud/risk indicators for manual or automated review.';
 
 -- ────────────────────────────────────────────────────────────
--- 9. Helper: trigger to auto-update wallets.updated_at
+-- 9. Security state tables (PIN hashes, lockouts, scan nonces)
+-- ────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS user_pins (
+    user_id   VARCHAR(64) PRIMARY KEY,
+    pin_hash  BYTEA       NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS pin_lockouts (
+    user_id       VARCHAR(64)      PRIMARY KEY,
+    fail_count    INTEGER          NOT NULL DEFAULT 0,
+    locked_until  DOUBLE PRECISION NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS used_scan_nonces (
+    jti         VARCHAR(64)      PRIMARY KEY,
+    expires_at  DOUBLE PRECISION NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_used_scan_nonces_exp
+    ON used_scan_nonces (expires_at);
+
+-- ────────────────────────────────────────────────────────────
+-- 10. Helper: trigger to auto-update wallets.updated_at
 -- ────────────────────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION trg_set_updated_at()
 RETURNS TRIGGER AS $$
