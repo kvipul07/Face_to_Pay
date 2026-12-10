@@ -7,6 +7,8 @@
   body,
   #root {
     min-height: 100%;
+    background-color: #131314;
+    color: #E3E3E3;
   }
 
   * {
@@ -23,52 +25,23 @@
   }
 }
 
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+}
+
 @layer components {
-  /* Dark surround with transparent centered oval cutout for camera framing */
-  .face-oval-overlay {
-    position: absolute;
-    inset: 0;
-    background: radial-gradient(
-      ellipse 42% 54% at 50% 45%,
-      transparent 0%,
-      transparent 98%,
-      rgba(3, 7, 18, 0.72) 100%
-    );
-    pointer-events: none;
-  }
-
-  /* Dashed oval guide ring */
-  .face-oval-ring {
-    position: absolute;
-    top: 45%;
-    left: 50%;
-    width: 54%;
-    max-width: 240px;
-    aspect-ratio: 3 / 4;
-    transform: translate(-50%, -50%);
-    border: 2.5px dashed rgba(255, 255, 255, 0.65);
-    border-radius: 50%;
-    pointer-events: none;
-    transition: border-color 0.25s ease, box-shadow 0.25s ease;
-  }
-
-  .face-oval-ring.detected {
-    border-color: #34d399;
-    border-style: solid;
-    box-shadow: 0 0 28px 4px rgba(52, 211, 153, 0.28);
-  }
-
-  .face-oval-ring.error {
-    border-color: #f87171;
-    border-style: solid;
-    box-shadow: 0 0 24px 4px rgba(248, 113, 113, 0.25);
-  }
-
-  /* PIN dot indicator */
   .pin-dot {
-    @apply w-3.5 h-3.5 rounded-full border-2 border-brand-400 transition-all duration-200;
+    @apply w-3 h-3 rounded-full border-2 border-ice-blue transition-all duration-150;
   }
   .pin-dot.filled {
-    @apply bg-brand-400 scale-110;
+    @apply bg-ice-blue scale-110;
   }
 }

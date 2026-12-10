@@ -1,17 +1,9 @@
 /**
- * Face-to-Pay · Real Backend API Client
- *
- * Connects the React UI to the FastAPI security & biometric backend:
- *   POST /api/v1/auth/enroll
- *   POST /api/v1/auth/verify-pin
- *   POST /api/v1/biometrics/identify
- *   POST /api/v1/wallet/transfer
- *   POST /api/v1/consent/revoke
- *   GET  /api/v1/wallets
- *   GET  /api/v1/wallets/{user_id}/summary
+ * Face-to-Pay · Real Backend API Client (JWT Single-Session Auth)
  */
 
 const API_BASE = import.meta.env.VITE_API_BASE || '';
+const TOKEN_STORAGE_KEY = 'f2p_access_token';
 
 export class ApiError extends Error {
   constructor(message, { status = 500, reasonCode = null } = {}) {
@@ -20,6 +12,39 @@ export class ApiError extends Error {
     this.status = status;
     this.reasonCode = reasonCode;
   }
+}
+
+export function getStoredToken() {
+  try {
+    return localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredToken(token) {
+  try {
+    if (token) localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function clearStoredToken() {
+  try {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function authHeaders(extra = {}) {
+  const token = getStoredToken();
+  const headers = { ...extra };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
 }
 
 async function parseResponse(resp) {
@@ -31,10 +56,16 @@ async function parseResponse(resp) {
   }
 
   if (!resp.ok) {
-    const detail =
+    if (resp.status === 401) {
+      clearStoredToken();
+    }
+    let detail =
       payload?.detail ||
       payload?.title ||
       `Request failed with status ${resp.status}`;
+    if (Array.isArray(detail)) {
+      detail = detail.map((d) => d?.msg || JSON.stringify(d)).join('; ');
+    }
     const reasonCode = payload?.reason_code || null;
     throw new ApiError(
       typeof detail === 'string' ? detail : JSON.stringify(detail),
@@ -54,64 +85,149 @@ export function maskAccountId(raw) {
   return `${clean.slice(0, 8)}…`;
 }
 
+export function formatFacetopayHandle(displayName, maskedId) {
+  const cleanName = String(displayName || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+  if (cleanName.length >= 2) {
+    return `${cleanName.slice(0, 3)}***@facetopay`;
+  }
+  const cleanId = String(maskedId || '').replace(/[^a-zA-Z0-9]/g, '');
+  return `${(cleanId || 'usr').slice(0, 4).toLowerCase()}***@facetopay`;
+}
+
 export function formatCurrency(amount) {
   const num = Number(amount || 0);
-  return new Intl.NumberFormat('en-US', {
+  return new Intl.NumberFormat('en-IN', {
     style: 'currency',
-    currency: 'USD',
-    minimumFractionDigits: 2,
+    currency: 'INR',
+    minimumFractionDigits: num % 1 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
   }).format(num);
 }
 
 export function formatTimestamp(value) {
   const date = value instanceof Date ? value : new Date(value);
-  return new Intl.DateTimeFormat('en-US', {
+  return new Intl.DateTimeFormat('en-IN', {
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(date);
 }
 
-/* ── API calls ───────────────────────────────────────────────── */
+/* ── Auth calls ──────────────────────────────────────────────── */
 
-export async function getHealth() {
-  const resp = await fetch(`${API_BASE}/health`);
-  return parseResponse(resp);
-}
-
-export async function listWallets() {
-  const resp = await fetch(`${API_BASE}/api/v1/wallets`);
-  return parseResponse(resp);
-}
-
-export async function getWalletSummary(userId) {
-  const resp = await fetch(`${API_BASE}/api/v1/wallets/${encodeURIComponent(userId)}/summary`);
-  return parseResponse(resp);
-}
-
-export async function enrollUser({ displayName, consentGiven, pin, imageBlob }) {
+export async function registerUser({
+  fullName,
+  email,
+  phoneNumber,
+  password,
+  pin,
+  consentGiven,
+  imageBlob,
+}) {
   const form = new FormData();
-  form.append('display_name', displayName.trim());
+  form.append('full_name', fullName.trim());
+  form.append('email', email.trim());
+  form.append('phone_number', phoneNumber.trim());
+  form.append('password', password);
+  form.append('pin', pin);
   form.append('consent_given', consentGiven ? 'true' : 'false');
-  if (pin) {
-    form.append('pin', pin);
-  }
   form.append('image', imageBlob, 'enroll-face.jpg');
 
-  const resp = await fetch(`${API_BASE}/api/v1/auth/enroll`, {
+  const resp = await fetch(`${API_BASE}/api/v1/auth/register`, {
     method: 'POST',
     body: form,
   });
-  return parseResponse(resp);
+  const data = await parseResponse(resp);
+  if (data?.access_token) {
+    setStoredToken(data.access_token);
+  }
+  return data;
 }
 
-export async function verifyPayerPin({ userId, authPin }) {
-  const resp = await fetch(`${API_BASE}/api/v1/auth/verify-pin`, {
+export async function loginUser({ identifier, password }) {
+  const resp = await fetch(`${API_BASE}/api/v1/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ user_id: userId, auth_pin: authPin }),
+    body: JSON.stringify({ identifier: identifier.trim(), password }),
+  });
+  const data = await parseResponse(resp);
+  if (data?.access_token) {
+    setStoredToken(data.access_token);
+  }
+  return data;
+}
+
+export async function logoutUser() {
+  const token = getStoredToken();
+  try {
+    if (token) {
+      await fetch(`${API_BASE}/api/v1/auth/logout`, {
+        method: 'POST',
+        headers: authHeaders(),
+      });
+    }
+  } finally {
+    clearStoredToken();
+  }
+}
+
+export async function getMe() {
+  const resp = await fetch(`${API_BASE}/api/v1/auth/me`, {
+    headers: authHeaders(),
   });
   return parseResponse(resp);
 }
+
+export async function verifyPayerPin({ authPin }) {
+  const resp = await fetch(`${API_BASE}/api/v1/auth/verify-pin`, {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ auth_pin: authPin }),
+  });
+  return parseResponse(resp);
+}
+
+/* ── Wallet & Funding calls ──────────────────────────────────── */
+
+export async function getMyWalletSummary() {
+  const resp = await fetch(`${API_BASE}/api/v1/wallets/me/summary`, {
+    headers: authHeaders(),
+  });
+  return parseResponse(resp);
+}
+
+export async function addFundingMethod(payload) {
+  const resp = await fetch(`${API_BASE}/api/v1/wallet/funding-methods`, {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return parseResponse(resp);
+}
+
+export async function deleteFundingMethod(methodId) {
+  const resp = await fetch(
+    `${API_BASE}/api/v1/wallet/funding-methods/${encodeURIComponent(methodId)}`,
+    {
+      method: 'DELETE',
+      headers: authHeaders(),
+    },
+  );
+  return parseResponse(resp);
+}
+
+export async function addFunds(payload) {
+  const resp = await fetch(`${API_BASE}/api/v1/wallet/add-funds`, {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return parseResponse(resp);
+}
+
+/* ── Biometrics & Transfer calls ─────────────────────────────── */
 
 export async function identifyFace(imageBlob) {
   const form = new FormData();
@@ -119,6 +235,7 @@ export async function identifyFace(imageBlob) {
 
   const resp = await fetch(`${API_BASE}/api/v1/biometrics/identify`, {
     method: 'POST',
+    headers: authHeaders(),
     body: form,
   });
   const data = await parseResponse(resp);
@@ -127,14 +244,14 @@ export async function identifyFace(imageBlob) {
     userId: data.user_id,
     displayName: data.display_name,
     maskedId: data.masked_id,
+    handle: data.handle,
     confidence: data.confidence,
     livenessVerified: data.liveness_verified ?? true,
-    scanToken: data.scan_token || null,
+    scanToken: data.scan_token,
   };
 }
 
 export async function authorizePayment({
-  senderId,
   receiverId,
   amount,
   pin,
@@ -143,20 +260,19 @@ export async function authorizePayment({
 }) {
   const resp = await fetch(`${API_BASE}/api/v1/wallet/transfer`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({
-      sender_id: senderId,
       receiver_id: receiverId,
       amount: Number(amount).toFixed(2),
       auth_pin: pin,
       idempotency_key: idempotencyKey,
-      scan_token: scanToken || null,
+      scan_token: scanToken,
     }),
   });
   const data = await parseResponse(resp);
   return {
     success: true,
-    transactionRef: data.txn_id,
+    transactionRef: data.txn_ref,
     amount: Number(data.amount),
     senderBalanceAfter: Number(data.sender_balance_after),
     idempotentReplay: Boolean(data.idempotent_replay),
@@ -166,11 +282,10 @@ export async function authorizePayment({
   };
 }
 
-export async function revokeConsent(userId) {
+export async function revokeConsent() {
   const resp = await fetch(`${API_BASE}/api/v1/consent/revoke`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ user_id: userId }),
+    headers: authHeaders(),
   });
   return parseResponse(resp);
 }

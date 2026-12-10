@@ -1,4 +1,5 @@
 # Full-stack production container (FastAPI + InsightFace + built React frontend)
+# Tuned for 512 MB free-tier containers (Render Free, Koyeb Free, etc.)
 FROM node:22-slim AS frontend-build
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -10,6 +11,14 @@ RUN npm run build
 FROM python:3.13-slim
 WORKDIR /app
 
+ENV HOME=/app \
+    OMP_NUM_THREADS=1 \
+    OPENBLAS_NUM_THREADS=1 \
+    MKL_NUM_THREADS=1 \
+    MALLOC_ARENA_MAX=2 \
+    INSIGHTFACE_DET_SIZE=480 \
+    PORT=8000
+
 RUN apt-get update \
     && apt-get install -y --no-install-recommends build-essential libglib2.0-0 libgomp1 \
     && rm -rf /var/lib/apt/lists/*
@@ -17,10 +26,15 @@ RUN apt-get update \
 COPY backend/requirements.txt ./backend/requirements.txt
 RUN pip install --no-cache-dir -r backend/requirements.txt
 
+# Pre-download InsightFace models at build time and strip unused 3D/genderage ONNX weights
+RUN python -c "from insightface.app import FaceAnalysis; FaceAnalysis(name='buffalo_l', allowed_modules=['detection','landmark_2d_106','recognition'], providers=['CPUExecutionProvider'])" \
+    && rm -f /app/.insightface/models/buffalo_l/1k3d68.onnx \
+             /app/.insightface/models/buffalo_l/genderage.onnx \
+             /app/.insightface/models/buffalo_l.zip
+
 COPY backend ./backend
 COPY --from=frontend-build /app/dist ./dist
 
-ENV PORT=8000
 EXPOSE 8000
 
-CMD ["sh", "-c", "python -m uvicorn backend.main:app --host 0.0.0.0 --port ${PORT}"]
+CMD ["sh", "-c", "python -m uvicorn backend.main:app --host 0.0.0.0 --port ${PORT} --workers 1"]

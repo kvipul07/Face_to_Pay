@@ -1,0 +1,208 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Face-to-Pay — Face Scanner &amp; Liveness</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'google-blue': '#0B57D0',
+        'on-google-blue': '#FFFFFF',
+        'ice-blue': '#A8C7FA',
+        'on-ice-blue': '#062E6F',
+        'success': '#6DD58C',
+        'on-success': '#072711',
+        'success-container': '#0F5223',
+        'on-success-container': '#C4EED0',
+        'warning': '#FCD34D',
+        'on-warning': '#3B2500',
+        'light-primary': '#0B57D0',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#D3E3FD',
+        'light-on-primary-container': '#041E49',
+        'light-secondary': '#4B5D8C',
+        'light-on-secondary': '#FFFFFF',
+        'light-background': '#F8F9FA',
+        'light-on-background': '#1F1F1F',
+        'light-surface': '#F8F9FA',
+        'light-surface-container-low': '#F1F3F4',
+        'light-surface-container': '#FFFFFF',
+        'light-surface-container-high': '#E8EAED',
+        'light-on-surface': '#1F1F1F',
+        'light-on-surface-variant': '#444746',
+        'light-outline': '#747775',
+        'light-outline-variant': '#C4C7C5',
+        'light-error': '#B3261E',
+        'light-on-error': '#FFFFFF',
+        'dark-primary': '#A8C7FA',
+        'dark-on-primary': '#062E6F',
+        'dark-primary-container': '#0B57D0',
+        'dark-on-primary-container': '#FFFFFF',
+        'dark-secondary': '#C2E7FF',
+        'dark-on-secondary': '#003355',
+        'dark-secondary-container': '#004A77',
+        'dark-on-secondary-container': '#C2E7FF',
+        'dark-background': '#131314',
+        'dark-on-background': '#E3E3E3',
+        'dark-surface': '#131314',
+        'dark-surface-dim': '#0E0E0F',
+        'dark-surface-container-low': '#1A1B1C',
+        'dark-surface-container': '#1E1F20',
+        'dark-surface-container-high': '#282A2C',
+        'dark-surface-container-highest': '#333537',
+        'dark-on-surface': '#E3E3E3',
+        'dark-on-surface-variant': '#C4C7C5',
+        'dark-outline': '#8E918F',
+        'dark-outline-variant': '#444746',
+        'dark-error': '#F2B8B5',
+        'dark-on-error': '#601410',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '16px',
+        'lg': '20px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '20px',
+        'section': '24px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '52px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['32px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg-mobile': ['22px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '250ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@500;600;700&amp;family=Spline+Sans+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-dark-background text-dark-on-background font-body antialiased">
+  <div class="min-h-[884px] max-w-md mx-auto bg-dark-surface-dim flex flex-col justify-between relative overflow-hidden" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Camera Viewfinder Background Layer -->
+    <div class="absolute inset-0 z-0">
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrA_qmlm-1Q8HYYJ4cOZ1H2iDJYjcvcoUWYQSLo1Rya6pgEo3dReaHyMKGFfonF0irU0foOP0luAow7j3Bq9eTX31uDI-R7l2_9cknhApkWkVT2ICFTHBFKc-pdMV-QLwuIM5Pk3HoCeUM_Eb8ts_ewoomVJIOCvb4tgzchUSwyItrFErmLNHUY0fPsmZu7UzUu66yRgfsqMLTvnG3L5oc9OVrVNi9WPQsOfWbIGm51DvdUpoZOGRPTqPcVXzZLK" alt="Live camera viewfinder preview" class="w-full h-full object-cover opacity-55">
+      <div class="absolute inset-0 bg-dark-surface-dim/55"></div>
+    </div>
+
+    <!-- Top Contextual Bar + Floating Liveness Pill -->
+    <header class="relative z-10 px-page-margin pt-gutter-lg flex flex-col gap-gutter-md">
+      <div class="flex items-center justify-between">
+        <!-- COMPONENT: button-icon -->
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Go back" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant hover:bg-dark-surface-container-highest transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-title-lg" aria-hidden="true">arrow_back</span>
+        </button>
+
+        <span data-design-text-token="title-md" class="font-title text-title-md text-dark-on-surface">Scan Face</span>
+
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Toggle flash" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant hover:bg-dark-surface-container-highest transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-title-lg" aria-hidden="true">flash_off</span>
+        </button>
+      </div>
+
+      <!-- Top Floating Pill -->
+      <div class="flex justify-center">
+        <!-- COMPONENT: chip-with-icon -->
+        <div data-component-id="chip-with-icon" data-component-type="chip" data-component-variant="with-icon" role="status" class="inline-flex items-center gap-gutter-sm rounded-full bg-dark-surface-container-high/95 border border-dark-outline-variant px-gutter-lg py-2">
+          <span class="w-2 h-2 rounded-full bg-success shrink-0" aria-hidden="true"></span>
+          <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface">
+            Liveness Check Active • Look straight ahead
+          </span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Center Glowing Blue Oval Face Alignment Guide -->
+    <main class="relative z-10 flex-1 flex flex-col items-center justify-center px-page-margin py-section">
+      <div class="relative w-64 h-80 flex items-center justify-center">
+        <!-- Outer subtle google-blue ring -->
+        <div class="absolute inset-0 rounded-full border-2 border-google-blue/40 scale-105"></div>
+        <!-- Primary glowing ice-blue oval reticle -->
+        <div class="w-full h-full rounded-full border-2 border-ice-blue shadow-[0_0_32px_rgba(11,87,208,0.45)] flex items-end justify-center pb-gutter-lg">
+          <span data-design-text-token="label-md" class="font-label text-label-md text-ice-blue bg-dark-surface-container/90 px-gutter-md py-1 rounded-full border border-dark-outline-variant">
+            Hold steady
+          </span>
+        </div>
+      </div>
+    </main>
+
+    <!-- Bottom Status Chips & Primary Capture Button -->
+    <footer class="relative z-10 px-page-margin pb-section pt-gutter-lg bg-dark-surface-dim/90 border-t border-dark-outline-variant flex flex-col gap-gutter-lg">
+      <!-- Bottom Status Chips -->
+      <div class="flex flex-wrap items-center justify-center gap-gutter-sm">
+        <span data-component-id="chip-with-icon" data-component-type="chip" data-component-variant="with-icon" class="inline-flex items-center gap-1.5 rounded-full bg-dark-surface-container-high border border-dark-outline-variant px-3 py-1.5">
+          <span class="material-symbols-outlined text-success text-body-md" aria-hidden="true">wb_sunny</span>
+          <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface">Lighting: Good</span>
+        </span>
+
+        <span data-component-id="chip-with-icon" data-component-type="chip" data-component-variant="with-icon" class="inline-flex items-center gap-1.5 rounded-full bg-dark-surface-container-high border border-dark-outline-variant px-3 py-1.5">
+          <span class="material-symbols-outlined text-ice-blue text-body-md" aria-hidden="true">face</span>
+          <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface">Single Face</span>
+        </span>
+
+        <span data-component-id="chip-with-icon" data-component-type="chip" data-component-variant="with-icon" class="inline-flex items-center gap-1.5 rounded-full bg-dark-surface-container-high border border-dark-outline-variant px-3 py-1.5">
+          <span class="material-symbols-outlined text-success text-body-md" aria-hidden="true">verified_user</span>
+          <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface">Anti-Spoof: Ready</span>
+        </span>
+      </div>
+
+      <!-- Primary Blue Button -->
+      <!-- COMPONENT: button-primary -->
+      <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="w-full inline-flex items-center justify-center gap-gutter-sm rounded-full bg-google-blue text-on-google-blue px-6 py-4 text-label-lg font-label transition-opacity duration-state-change hover:opacity-90 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ice-blue">
+        <span class="material-symbols-outlined text-title-lg" aria-hidden="true">center_focus_strong</span>
+        <span data-design-text-token="label-lg">Capture &amp; Match</span>
+      </button>
+    </footer>
+
+  </div>
+
+
+</body></html>

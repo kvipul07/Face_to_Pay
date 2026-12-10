@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -50,9 +51,16 @@ class PipelineConfig:
     bright_pixel_ratio_limit: float = 0.50                 # >50 % pixels > 230 → overexposed
 
     # ── face detection & pose ────────────────────────────────
-    detection_model: str = "buffalo_l"                     # InsightFace model pack
+    detection_model: str = field(
+        default_factory=lambda: os.getenv("INSIGHTFACE_MODEL", "buffalo_l")
+    )
     detection_ctx_id: int = 0                              # -1 = CPU, 0 = GPU:0
-    detection_det_size: Tuple[int, int] = (640, 640)       # input size for detector
+    detection_det_size: Tuple[int, int] = field(
+        default_factory=lambda: (
+            int(os.getenv("INSIGHTFACE_DET_SIZE", "640")),
+            int(os.getenv("INSIGHTFACE_DET_SIZE", "640")),
+        )
+    )
     detection_det_thresh: float = 0.65                     # min face-detection confidence
     min_face_size: int = 80                                # min face bbox width/height (px)
     max_pose_yaw: float = 30.0                             # max horizontal head turn (deg)
@@ -108,6 +116,7 @@ class BiometricPipeline:
 
             self._app = FaceAnalysis(
                 name=self.cfg.detection_model,
+                allowed_modules=["detection", "landmark_2d_106", "recognition"],
                 providers=[
                     "CUDAExecutionProvider",
                     "CPUExecutionProvider",
@@ -404,6 +413,25 @@ class BiometricPipeline:
                     fail_reasons.append(
                         f"Please look directly at the camera (head angle yaw={yaw:.0f}°, pitch={pitch:.0f}°, roll={roll:.0f}°)."
                     )
+            else:
+                kps = getattr(face, "kps", None)
+                if kps is not None and len(kps) >= 3:
+                    le = np.asarray(kps[0], dtype=np.float32)
+                    re = np.asarray(kps[1], dtype=np.float32)
+                    nose = np.asarray(kps[2], dtype=np.float32)
+                    eye_vec = re - le
+                    eye_dist = float(np.linalg.norm(eye_vec))
+                    if eye_dist > 1e-4:
+                        roll = float(math.degrees(math.atan2(float(eye_vec[1]), float(eye_vec[0]))))
+                        unit_eye = eye_vec / eye_dist
+                        proj_l = float(np.dot(nose - le, unit_eye))
+                        proj_r = float(np.dot(re - nose, unit_eye))
+                        yaw_asym = abs(proj_l - proj_r) / eye_dist
+                        meta["pose_kps"] = {"roll": round(roll, 1), "yaw_asym": round(yaw_asym, 3)}
+                        if abs(roll) > self.cfg.max_pose_roll or yaw_asym > 0.60:
+                            fail_reasons.append(
+                                "Please look directly at the camera (head turned or tilted too far)."
+                            )
 
             # Check 5: Both eyes open (rejects closed eyes, winking, or obscured eyes)
             eye_ok, eye_meta = self._check_eyes_open(frame, face, bbox)
@@ -643,6 +671,55 @@ class BiometricPipeline:
             threshold,
         )
         return result
+
+    def find_duplicate_match(
+        self,
+        query_embedding: np.ndarray,
+        candidate_templates: List[Dict[str, Any]],
+        threshold: Optional[float] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Check whether *query_embedding* already matches any enrolled template.
+
+        Unlike :meth:`find_best_match`, this intentionally skips the
+        second-best ambiguity margin so that a duplicate face is still caught
+        even if legacy records contain multiple similar templates.
+        """
+        if threshold is None:
+            threshold = self.cfg.match_threshold
+        if (
+            query_embedding is None
+            or not isinstance(query_embedding, np.ndarray)
+            or query_embedding.ndim != 1
+            or not candidate_templates
+        ):
+            return None
+
+        q = query_embedding.astype(np.float64)
+        q_norm = np.linalg.norm(q)
+        if q_norm < 1e-10:
+            return None
+        q = q / q_norm
+
+        best_sim = -1.0
+        best_candidate: Optional[Dict[str, Any]] = None
+        for tpl in candidate_templates:
+            emb = tpl.get("embedding")
+            if emb is None or not isinstance(emb, np.ndarray):
+                continue
+            if emb.ndim != 1 or emb.shape[0] != q.shape[0]:
+                continue
+            c = emb.astype(np.float64)
+            c_norm = np.linalg.norm(c)
+            if c_norm < 1e-10:
+                continue
+            sim = float(np.dot(q, c / c_norm))
+            if sim > best_sim:
+                best_sim = sim
+                best_candidate = tpl
+
+        if best_candidate is None or best_sim < threshold:
+            return None
+        return {**best_candidate, "similarity": round(best_sim, 6)}
 
     # ────────────────────────────────────────────────────────
     # Private helpers

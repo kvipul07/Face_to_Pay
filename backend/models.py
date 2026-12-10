@@ -3,12 +3,8 @@ Face-to-Pay · SQLAlchemy 2.0 ORM Models
 ========================================
 
 Declarative-style models using ``Mapped[]`` / ``mapped_column()`` for full
-type-checker integration.  Mirrors ``V001__face_to_pay_schema.sql`` exactly.
-
-Usage:
-    from backend.models import User, ConsentRecord, ...
-    async with async_session() as s:
-        user = await s.get(User, some_uuid)
+type-checker integration. Mirrors ``V001__face_to_pay_schema.sql`` and
+``V002__auth_and_funding.sql``.
 """
 
 from __future__ import annotations
@@ -20,6 +16,8 @@ from decimal import Decimal
 from typing import List, Optional
 
 from sqlalchemy import (
+    BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     Enum,
@@ -30,8 +28,6 @@ from sqlalchemy import (
     LargeBinary,
     Numeric,
     String,
-    Text,
-    UniqueConstraint,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -44,18 +40,10 @@ from sqlalchemy.orm import (
 from sqlalchemy.sql import func
 
 
-# ────────────────────────────────────────────────────────────
-# Base
-# ────────────────────────────────────────────────────────────
-
 class Base(DeclarativeBase):
     """Shared declarative base for all Face-to-Pay models."""
     pass
 
-
-# ────────────────────────────────────────────────────────────
-# Python ENUMs  (mirror the PG ENUM types)
-# ────────────────────────────────────────────────────────────
 
 class UserStatus(str, enum.Enum):
     ACTIVE    = "active"
@@ -92,6 +80,10 @@ class User(Base):
         server_default=text("gen_random_uuid()"),
     )
     display_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True, unique=True)
+    phone_number: Mapped[Optional[str]] = mapped_column(String(32), nullable=True, unique=True)
+    password_hash: Mapped[Optional[bytes]] = mapped_column(LargeBinary, nullable=True)
+    pin_hash: Mapped[Optional[bytes]] = mapped_column(LargeBinary, nullable=True)
     status: Mapped[UserStatus] = mapped_column(
         Enum(
             UserStatus,
@@ -109,7 +101,6 @@ class User(Base):
         server_default=func.now(),
     )
 
-    # ── relationships ────────────────────────────────────────
     consents: Mapped[List[ConsentRecord]] = relationship(
         back_populates="user",
         cascade="all, delete-orphan",
@@ -126,6 +117,16 @@ class User(Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
         uselist=False,
+    )
+    funding_methods: Mapped[List[FundingMethod]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    auth_sessions: Mapped[List[AuthSession]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     sent_transactions: Mapped[List[Transaction]] = relationship(
         foreign_keys="Transaction.sender_id",
@@ -181,7 +182,6 @@ class ConsentRecord(Base):
         nullable=True,
     )
 
-    # ── relationships ────────────────────────────────────────
     user: Mapped[User] = relationship(back_populates="consents")
 
     def __repr__(self) -> str:
@@ -194,11 +194,7 @@ class ConsentRecord(Base):
 # ────────────────────────────────────────────────────────────
 
 class BiometricTemplate(Base):
-    """One encrypted face embedding per user.
-
-    The ``embedding`` column stores an AES-encrypted 512-d float vector
-    as raw bytes; decryption happens only inside the matching enclave.
-    """
+    """One encrypted face embedding per user."""
 
     __tablename__ = "biometric_templates"
 
@@ -222,11 +218,7 @@ class BiometricTemplate(Base):
         server_default=func.now(),
     )
 
-    # ── relationships ────────────────────────────────────────
     user: Mapped[User] = relationship(back_populates="biometric_template")
-
-    def __repr__(self) -> str:
-        return f"<BiometricTemplate {self.template_id!s:.8}… model={self.model_version}>"
 
 
 # ────────────────────────────────────────────────────────────
@@ -234,7 +226,7 @@ class BiometricTemplate(Base):
 # ────────────────────────────────────────────────────────────
 
 class Wallet(Base):
-    """Demo wallet with unsigned balance.  One per user."""
+    """Individual wallet with unsigned balance. One per user."""
 
     __tablename__ = "wallets"
     __table_args__ = (
@@ -277,11 +269,89 @@ class Wallet(Base):
         onupdate=func.now(),
     )
 
-    # ── relationships ────────────────────────────────────────
     user: Mapped[User] = relationship(back_populates="wallet")
 
-    def __repr__(self) -> str:
-        return f"<Wallet {self.wallet_id!s:.8}… balance={self.demo_balance}>"
+
+# ────────────────────────────────────────────────────────────
+# 4b. FUNDING METHODS
+# ────────────────────────────────────────────────────────────
+
+class FundingMethod(Base):
+    """Linked funding source (UPI, Card, Net Banking) for wallet top-ups."""
+
+    __tablename__ = "funding_methods"
+    __table_args__ = (
+        Index("idx_funding_methods_user", "user_id"),
+    )
+
+    method_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.user_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    method_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    label: Mapped[str] = mapped_column(String(120), nullable=False)
+    masked_identifier: Mapped[str] = mapped_column(String(128), nullable=False)
+    details_json: Mapped[dict] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
+    is_default: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    user: Mapped[User] = relationship(back_populates="funding_methods")
+
+
+# ────────────────────────────────────────────────────────────
+# 4c. AUTH SESSIONS
+# ────────────────────────────────────────────────────────────
+
+class AuthSession(Base):
+    """Issued JWT session records for server-side logout/revocation."""
+
+    __tablename__ = "auth_sessions"
+    __table_args__ = (
+        Index("idx_auth_sessions_user", "user_id"),
+    )
+
+    jti: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.user_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    user: Mapped[User] = relationship(back_populates="auth_sessions")
 
 
 # ────────────────────────────────────────────────────────────
@@ -289,11 +359,7 @@ class Wallet(Base):
 # ────────────────────────────────────────────────────────────
 
 class Transaction(Base):
-    """Immutable payment ledger entry.
-
-    ``sender_id`` / ``receiver_id`` are SET NULL on user deletion to
-    preserve the financial audit trail while honouring GDPR erasure.
-    """
+    """Immutable payment and funding ledger entry."""
 
     __tablename__ = "transactions"
     __table_args__ = (
@@ -320,11 +386,19 @@ class Transaction(Base):
         nullable=True,
     )
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    txn_number: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True, unique=True)
     idempotency_key: Mapped[str] = mapped_column(
         String(128),
         nullable=False,
         unique=True,
     )
+    txn_type: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="p2p_transfer",
+        server_default="p2p_transfer",
+    )
+    description: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     status: Mapped[TxnStatus] = mapped_column(
         Enum(
             TxnStatus,
@@ -342,7 +416,6 @@ class Transaction(Base):
         server_default=func.now(),
     )
 
-    # ── relationships ────────────────────────────────────────
     sender: Mapped[Optional[User]] = relationship(
         foreign_keys=[sender_id],
         back_populates="sent_transactions",
@@ -356,9 +429,6 @@ class Transaction(Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
-
-    def __repr__(self) -> str:
-        return f"<Txn {self.txn_id!s:.8}… {self.amount} [{self.status.value}]>"
 
 
 # ────────────────────────────────────────────────────────────
@@ -399,11 +469,7 @@ class AuditEvent(Base):
         server_default=func.now(),
     )
 
-    # ── relationships ────────────────────────────────────────
     actor: Mapped[Optional[User]] = relationship(back_populates="audit_events")
-
-    def __repr__(self) -> str:
-        return f"<AuditEvent {self.event_id!s:.8}… {self.event_type} → {self.outcome}>"
 
 
 # ────────────────────────────────────────────────────────────
@@ -416,7 +482,7 @@ class RiskFlag(Base):
     __tablename__ = "risk_flags"
     __table_args__ = (
         CheckConstraint("score >= 0 AND score <= 1", name="ck_risk_score_range"),
-        Index("idx_risk_txn",    "txn_id"),
+        Index("idx_risk_txn", "txn_id"),
         Index(
             "idx_risk_pending",
             "review_status",
@@ -449,15 +515,11 @@ class RiskFlag(Base):
         server_default=func.now(),
     )
 
-    # ── relationships ────────────────────────────────────────
     transaction: Mapped[Transaction] = relationship(back_populates="risk_flags")
-
-    def __repr__(self) -> str:
-        return f"<RiskFlag {self.flag_id!s:.8}… {self.reason_code} score={self.score:.2f}>"
 
 
 # ────────────────────────────────────────────────────────────
-# 8. SECURITY STATE TABLES (PINs, Lockouts, Single-Use Nonces)
+# 8. SECURITY STATE TABLES
 # ────────────────────────────────────────────────────────────
 
 class UserPin(Base):

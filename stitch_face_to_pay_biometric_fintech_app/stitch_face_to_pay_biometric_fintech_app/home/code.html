@@ -1,0 +1,328 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Face-to-Pay — Home</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'google-blue': '#0B57D0',
+        'on-google-blue': '#FFFFFF',
+        'ice-blue': '#A8C7FA',
+        'on-ice-blue': '#062E6F',
+        'success': '#6DD58C',
+        'on-success': '#072711',
+        'success-container': '#0F5223',
+        'on-success-container': '#C4EED0',
+        'warning': '#FCD34D',
+        'on-warning': '#3B2500',
+        'light-primary': '#0B57D0',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#D3E3FD',
+        'light-on-primary-container': '#041E49',
+        'light-secondary': '#4B5D8C',
+        'light-on-secondary': '#FFFFFF',
+        'light-background': '#F8F9FA',
+        'light-on-background': '#1F1F1F',
+        'light-surface': '#F8F9FA',
+        'light-surface-container-low': '#F1F3F4',
+        'light-surface-container': '#FFFFFF',
+        'light-surface-container-high': '#E8EAED',
+        'light-on-surface': '#1F1F1F',
+        'light-on-surface-variant': '#444746',
+        'light-outline': '#747775',
+        'light-outline-variant': '#C4C7C5',
+        'light-error': '#B3261E',
+        'light-on-error': '#FFFFFF',
+        'dark-primary': '#A8C7FA',
+        'dark-on-primary': '#062E6F',
+        'dark-primary-container': '#0B57D0',
+        'dark-on-primary-container': '#FFFFFF',
+        'dark-secondary': '#C2E7FF',
+        'dark-on-secondary': '#003355',
+        'dark-secondary-container': '#004A77',
+        'dark-on-secondary-container': '#C2E7FF',
+        'dark-background': '#131314',
+        'dark-on-background': '#E3E3E3',
+        'dark-surface': '#131314',
+        'dark-surface-dim': '#0E0E0F',
+        'dark-surface-container-low': '#1A1B1C',
+        'dark-surface-container': '#1E1F20',
+        'dark-surface-container-high': '#282A2C',
+        'dark-surface-container-highest': '#333537',
+        'dark-on-surface': '#E3E3E3',
+        'dark-on-surface-variant': '#C4C7C5',
+        'dark-outline': '#8E918F',
+        'dark-outline-variant': '#444746',
+        'dark-error': '#F2B8B5',
+        'dark-on-error': '#601410',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '16px',
+        'lg': '20px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '20px',
+        'section': '24px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '52px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['32px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg-mobile': ['22px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '250ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@500;600;700&amp;family=Spline+Sans+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-dark-background text-dark-on-background font-body antialiased">
+  <div class="min-h-[884px] max-w-md mx-auto bg-dark-background flex flex-col relative" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Top Search Bar & Opted-In User Avatar -->
+    <header class="sticky top-0 z-20 bg-dark-background px-page-margin pt-gutter-lg pb-gutter-md flex items-center gap-gutter-md">
+      <!-- COMPONENT: searchbar-standard -->
+      <form data-component-id="searchbar-standard" data-component-type="searchbar" data-component-variant="standard" role="search" class="flex-1 flex items-center gap-gutter-sm rounded-full bg-dark-surface-container-high px-gutter-lg py-2.5 border border-dark-outline-variant focus-within:border-dark-primary transition-colors duration-state-change">
+        <button type="submit" aria-label="Submit search" class="text-dark-on-surface-variant flex items-center justify-center shrink-0">
+          <span class="material-symbols-outlined text-title-lg" aria-hidden="true">search</span>
+        </button>
+        <input id="home-search-input" type="search" aria-label="Pay by face, name or ID" placeholder="Pay by face, name or ID..." class="w-full bg-transparent border-0 p-0 text-body-md font-body text-dark-on-surface placeholder:text-dark-on-surface-variant focus:ring-0 focus:outline-none">
+      </form>
+
+      <!-- COMPONENT: avatar-editable -->
+      <button type="button" data-component-id="avatar-editable" data-component-type="avatar" data-component-variant="editable" aria-label="Profile — Opted-In" class="relative w-10 h-10 rounded-full border border-dark-outline-variant bg-dark-surface-container-high shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ice-blue">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrBciQeX24Jd6KaHG5FEjHb73Og3UpkHApI_TTQNZI-jjVsz7DC-52jxDMxhqj3BcS6l6C8cgzK9qjSfR-AAUTw19EbDnPQU90qvSKqW3jYc7OInI4PQOnaciomJmp97NMklAcdOcZuRIrkeO3pi0PUjjyocaBoAn8ptcnEPWzLVdY_3jOAKLrSUaIkxVWk2_Wxt0v13mZJOfygaxo68fX3PChdpan1yaa9UHCMFYw3SIw9fCg" alt="Your profile" class="w-full h-full rounded-full object-cover">
+        <span data-component-id="badge-dot" data-component-type="badge" data-component-variant="dot" role="status" aria-label="Opted-In" class="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-success border-2 border-dark-background"></span>
+      </button>
+    </header>
+
+    <!-- Main Scrollable Content -->
+    <main class="flex-1 px-page-margin pt-gutter-xs pb-36 flex flex-col gap-section">
+
+      <!-- Dark Slate Hero Banner -->
+      <!-- COMPONENT: card-elevated -->
+      <section aria-label="Face-to-Pay enrollment" data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-xl flex items-center justify-between gap-gutter-md">
+        <div class="flex-1 flex flex-col items-start gap-gutter-sm">
+          <h1 data-design-text-token="headline-lg-mobile" class="font-headline text-headline-lg-mobile text-dark-on-surface text-balance">
+            Pay by Face, Safely
+          </h1>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface-variant text-pretty">
+            Discover consenting recipients without phone numbers or QR codes
+          </p>
+          <div class="pt-gutter-xs">
+            <!-- COMPONENT: button-tonal -->
+            <button data-component-id="button-tonal" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-1.5 rounded-full bg-ice-blue text-on-ice-blue px-gutter-lg py-2 text-label-lg font-label transition-opacity duration-state-change hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-google-blue">
+              <span data-design-text-token="label-lg">Enroll Face</span>
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_forward</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Geometric Vector Art -->
+        <div class="shrink-0 w-24 h-24 flex items-center justify-center" aria-hidden="true">
+          <svg viewBox="0 0 96 96" class="w-full h-full" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="8" y="8" width="80" height="80" rx="20" fill="#282A2C"></rect>
+            <circle cx="48" cy="48" r="28" stroke="#0B57D0" stroke-width="2.5" stroke-dasharray="6 4"></circle>
+            <ellipse cx="48" cy="46" rx="15" ry="19" stroke="#A8C7FA" stroke-width="2.5"></ellipse>
+            <circle cx="42" cy="42" r="2.2" fill="#A8C7FA"></circle>
+            <circle cx="54" cy="42" r="2.2" fill="#A8C7FA"></circle>
+            <path d="M42 52C44 54.5 52 54.5 54 52" stroke="#6DD58C" stroke-width="2.2" stroke-linecap="round"></path>
+            <path d="M24 30V22H32" stroke="#A8C7FA" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>
+            <path d="M72 30V22H64" stroke="#A8C7FA" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>
+            <path d="M24 66V74H32" stroke="#A8C7FA" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>
+            <path d="M72 66V74H64" stroke="#A8C7FA" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>
+          </svg>
+        </div>
+      </section>
+
+      <!-- 4-Column Quick Action Grid -->
+      <section aria-label="Quick actions" class="grid grid-cols-4 gap-gutter-md">
+        <button type="button" class="flex flex-col items-center gap-gutter-sm group focus-visible:outline-none">
+          <div class="w-14 h-14 rounded-md bg-google-blue text-on-google-blue flex items-center justify-center transition-opacity duration-state-change group-hover:opacity-90">
+            <span class="material-symbols-outlined text-headline-lg-mobile" aria-hidden="true">center_focus_strong</span>
+          </div>
+          <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface text-center">Scan any face</span>
+        </button>
+
+        <button type="button" class="flex flex-col items-center gap-gutter-sm group focus-visible:outline-none">
+          <div class="w-14 h-14 rounded-md bg-google-blue text-on-google-blue flex items-center justify-center transition-opacity duration-state-change group-hover:opacity-90">
+            <span class="material-symbols-outlined text-headline-lg-mobile" aria-hidden="true">person_add</span>
+          </div>
+          <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface text-center">Enroll user</span>
+        </button>
+
+        <button type="button" class="flex flex-col items-center gap-gutter-sm group focus-visible:outline-none">
+          <div class="w-14 h-14 rounded-md bg-google-blue text-on-google-blue flex items-center justify-center transition-opacity duration-state-change group-hover:opacity-90">
+            <span class="material-symbols-outlined text-headline-lg-mobile" aria-hidden="true">account_balance_wallet</span>
+          </div>
+          <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface text-center">Demo wallet</span>
+        </button>
+
+        <button type="button" class="flex flex-col items-center gap-gutter-sm group focus-visible:outline-none">
+          <div class="w-14 h-14 rounded-md bg-google-blue text-on-google-blue flex items-center justify-center transition-opacity duration-state-change group-hover:opacity-90">
+            <span class="material-symbols-outlined text-headline-lg-mobile" aria-hidden="true">verified_user</span>
+          </div>
+          <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface text-center">Audit &amp; risk</span>
+        </button>
+      </section>
+
+      <!-- Two Side-by-Side Outlined Dark Pill Cards -->
+      <section aria-label="Wallet shortcuts" class="grid grid-cols-2 gap-gutter-md items-stretch">
+        <!-- COMPONENT: card-interactive -->
+        <a href="#demo-balance" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="h-full flex items-center gap-gutter-sm rounded-full bg-dark-surface-container border border-dark-outline-variant px-gutter-lg py-gutter-md transition-colors duration-state-change hover:bg-dark-surface-container-high">
+          <span class="material-symbols-outlined text-dark-primary text-title-lg shrink-0" aria-hidden="true">account_balance</span>
+          <div class="flex flex-col min-w-0">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface">Demo balance</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md text-dark-primary">Check</span>
+          </div>
+        </a>
+
+        <!-- COMPONENT: card-interactive -->
+        <a href="#transactions" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="h-full flex items-center gap-gutter-sm rounded-full bg-dark-surface-container border border-dark-outline-variant px-gutter-lg py-gutter-md transition-colors duration-state-change hover:bg-dark-surface-container-high">
+          <span class="material-symbols-outlined text-dark-primary text-title-lg shrink-0" aria-hidden="true">receipt_long</span>
+          <div class="flex flex-col min-w-0">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface">Transactions</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md text-dark-primary">See all</span>
+          </div>
+        </a>
+      </section>
+
+      <!-- Send Money 4-Column Circular Avatar Grid -->
+      <section aria-label="Send money" class="flex flex-col gap-gutter-lg">
+        <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-dark-on-surface">Send money</h2>
+
+        <div class="grid grid-cols-4 gap-x-gutter-md gap-y-gutter-lg">
+          <button type="button" class="flex flex-col items-center gap-gutter-sm group focus-visible:outline-none">
+            <div data-component-id="avatar-image" data-component-type="avatar" data-component-variant="image" class="w-14 h-14 rounded-full overflow-hidden border border-dark-outline-variant bg-dark-surface-container-high group-hover:border-dark-primary transition-colors duration-state-change">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrBsI95D2wtFzt4fdKNSi7BahjHMl5IY3H7sT6NG4kSgCKIYG9j2bzRAHR3iuaHE9GemQdFt2_DDD-y5KWIx9zEWjTrMYWmBBPQ541AkvqBYDbv3IHWMu1z9mAupOFvsQ4SDfyry1wg6IPXjaNqkcL3n4VqniNHzGIT2wEq_UnqImm4gXyd98StK0l4VqzR_SutZkmSUsiuKASjywpHoatof-8eUdnyUc1sphMK6K2TRLUAh4kDq" alt="Omkar" class="w-full h-full object-cover">
+            </div>
+            <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface text-center">Omkar</span>
+          </button>
+
+          <button type="button" class="flex flex-col items-center gap-gutter-sm group focus-visible:outline-none">
+            <div data-component-id="avatar-image" data-component-type="avatar" data-component-variant="image" class="w-14 h-14 rounded-full overflow-hidden border border-dark-outline-variant bg-dark-surface-container-high group-hover:border-dark-primary transition-colors duration-state-change">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrA9JCxbR2Gbhjkdt0uLcg-nJnkUXxZ6yFCPV3Bcl5XBEdNnPHrTVq9Xa9LzLKiTl5p6fUf5SfybLja1fW0wrht6EP9m2p4i9GPiv4Z6q2zJR-BJ8j2vxxpdAtOGswvZsjLQPKpJaKFDIkZm3ZomeaPTIK29Jy5tEpxRxyq_ceRGhi77c5matikbDbjoWiC8HoTek-GFqBxNNFdc-OloD-pSuKd2saPWFio50j8Ufw3TyuAtogacZfFm" alt="Abhishek" class="w-full h-full object-cover">
+            </div>
+            <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface text-center">Abhishek</span>
+          </button>
+
+          <button type="button" class="flex flex-col items-center gap-gutter-sm group focus-visible:outline-none">
+            <div data-component-id="avatar-image" data-component-type="avatar" data-component-variant="image" class="w-14 h-14 rounded-full overflow-hidden border border-dark-outline-variant bg-dark-surface-container-high group-hover:border-dark-primary transition-colors duration-state-change">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrBY8cSR9fM6uHSqJ9_ZRx0jbIVEoluj1KrvLIiXf_i9F7Lgkv4WMInLn9iwUrcJkduDeRv5BGxnpRsgbNWNwswAcL1XOF9JBkiiepV8begc_IzfBR_asTLqEzlL7gTXb-Z-tu7f0IChY7saM0XU9i4PQqYSQqpfD25VyvXuWvl1in-b-6orZBYhhIQhpx77ePqo54M9Pd7EsOINLAc2aHYnFvLSfwyrAfyOAFsFyZF2oSgHUdPqBBawBw" alt="Samiksha" class="w-full h-full object-cover">
+            </div>
+            <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface text-center">Samiksha</span>
+          </button>
+
+          <button type="button" class="flex flex-col items-center gap-gutter-sm group focus-visible:outline-none">
+            <div data-component-id="avatar-image" data-component-type="avatar" data-component-variant="image" class="w-14 h-14 rounded-full overflow-hidden border border-dark-outline-variant bg-dark-surface-container-high group-hover:border-dark-primary transition-colors duration-state-change">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrAcajgkn_vwFstx-hZm0PFUCi_IcAwjdcQFXRrw0iaANfBhOuc74R7QDq0qPS7RjZ28Kkui-e4SEst242P7BKVqnBfAamDt7kxldkRlaTfOQFrdHJx9bPoBNqvNzFVB6TMW1-knXxMojat01mmgXbP2LkUpS6ohvQGuqGiiWxDIW5m-KOwU9s-C2ui_rwtkuvOpvZwYgni29H-bwvsPALLcLuHKfajecWrUfa24An1vsrr1dj_Y" alt="Rohan" class="w-full h-full object-cover">
+            </div>
+            <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface text-center">Rohan</span>
+          </button>
+
+          <button type="button" class="flex flex-col items-center gap-gutter-sm group focus-visible:outline-none">
+            <div class="w-14 h-14 rounded-full border border-dark-outline-variant bg-dark-surface-container-high text-dark-on-surface flex items-center justify-center group-hover:bg-dark-surface-container-highest transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-headline-lg-mobile" aria-hidden="true">keyboard_arrow_down</span>
+            </div>
+            <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant text-center">More</span>
+          </button>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Centered Floating Royal-Blue Pill Button -->
+    <div class="fixed bottom-20 left-0 right-0 z-30 flex justify-center pointer-events-none">
+      <!-- COMPONENT: button-with-icon -->
+      <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="pointer-events-auto inline-flex items-center justify-center gap-gutter-sm rounded-full bg-google-blue text-on-google-blue px-gutter-xl py-3.5 shadow-lg transition-transform duration-state-change hover:opacity-95 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ice-blue">
+        <span class="material-symbols-outlined text-title-lg" aria-hidden="true">face</span>
+        <span data-design-text-token="label-lg" class="font-label text-label-lg">Scan Face</span>
+      </button>
+    </div>
+
+    <!-- 4-Tab Bottom Navigation Bar -->
+    <nav aria-label="Primary navigation" class="fixed bottom-0 left-0 right-0 z-20 max-w-md mx-auto bg-dark-surface-container border-t border-dark-outline-variant px-gutter-sm py-gutter-sm grid grid-cols-4 items-center">
+      <a href="#home" aria-current="page" class="flex flex-col items-center gap-1 py-1 text-dark-primary">
+        <span class="inline-flex items-center justify-center px-4 py-1 rounded-full bg-dark-secondary-container text-dark-on-secondary-container">
+          <span class="material-symbols-outlined text-title-lg" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">home</span>
+        </span>
+        <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface">Home</span>
+      </a>
+
+      <a href="#money" class="flex flex-col items-center gap-1 py-1 text-dark-on-surface-variant hover:text-dark-on-surface">
+        <span class="inline-flex items-center justify-center px-4 py-1 rounded-full">
+          <span class="material-symbols-outlined text-title-lg" aria-hidden="true">payments</span>
+        </span>
+        <span data-design-text-token="label-md" class="font-label text-label-md">Money</span>
+      </a>
+
+      <a href="#privacy" class="relative flex flex-col items-center gap-1 py-1 text-dark-on-surface-variant hover:text-dark-on-surface">
+        <span class="relative inline-flex items-center justify-center px-4 py-1 rounded-full">
+          <span class="material-symbols-outlined text-title-lg" aria-hidden="true">shield</span>
+          <span class="absolute -top-1 -right-1 rounded-full bg-success-container text-on-success-container px-1.5 py-0.5 font-label text-label-sm leading-none">
+            Safe
+          </span>
+        </span>
+        <span data-design-text-token="label-md" class="font-label text-label-md">Privacy</span>
+      </a>
+
+      <a href="#you" class="flex flex-col items-center gap-1 py-1 text-dark-on-surface-variant hover:text-dark-on-surface">
+        <span class="inline-flex items-center justify-center px-4 py-1 rounded-full">
+          <span class="material-symbols-outlined text-title-lg" aria-hidden="true">person</span>
+        </span>
+        <span data-design-text-token="label-md" class="font-label text-label-md">You</span>
+      </a>
+    </nav>
+
+  </div>
+
+
+</body></html>

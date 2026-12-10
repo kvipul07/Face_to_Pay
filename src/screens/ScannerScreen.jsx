@@ -1,9 +1,9 @@
 /**
  * ScannerScreen
  *
- * Captures a real face frame from the webcam (or uploaded photo) and calls
- * POST /api/v1/biometrics/identify for quality, liveness, and encrypted
- * vector matching.
+ * Mandatory live face capture to pay:
+ * Captures a real frame from the device webcam (getUserMedia) or verified upload
+ * and calls authenticated POST /api/v1/biometrics/identify.
  */
 import { useCallback, useRef, useState } from 'react';
 import useCamera from '../hooks/useCamera';
@@ -11,25 +11,23 @@ import { identifyFace } from '../services/api';
 
 const PHASE_COPY = {
   READY: {
-    text: "Center the recipient's face inside the oval with both eyes open",
-    badge: 'bg-gray-900/85 text-gray-100 border border-white/15',
+    pillText: 'Liveness Check Active • Look straight ahead',
+    reticleText: 'Hold steady',
+    dotClass: 'bg-success',
   },
   VERIFYING: {
-    text: 'Checking quality, liveness & encrypted face match…',
-    badge: 'bg-brand-600/90 text-white border border-brand-400/40',
+    pillText: 'Verifying Quality, Liveness & Encrypted Match…',
+    reticleText: 'Matching…',
+    dotClass: 'bg-ice-blue animate-pulse',
   },
   ERROR: {
-    text: 'Verification failed — adjust lighting and try again',
-    badge: 'bg-red-600/90 text-white border border-red-400/40',
+    pillText: 'Verification failed • Adjust lighting & retry',
+    reticleText: 'Try again',
+    dotClass: 'bg-dark-error',
   },
 };
 
-export default function ScannerScreen({
-  activePayer,
-  walletCount,
-  onMatchFound,
-  onGoEnroll,
-}) {
+export default function ScannerScreen({ onMatchFound, onBack }) {
   const { videoRef, error: cameraError, isReady, captureFrameBlob, stopCamera, restartCamera } =
     useCamera(true);
   const fileInputRef = useRef(null);
@@ -46,16 +44,6 @@ export default function ScannerScreen({
 
       try {
         const candidate = await identifyFace(blob);
-
-        if (activePayer && candidate.userId === activePayer.user_id) {
-          setPhase('ERROR');
-          setScanError(
-            `You scanned your own face (${candidate.displayName}). Scan the person you want to pay, or switch your active payer wallet first.`,
-          );
-          setBusy(false);
-          return;
-        }
-
         stopCamera();
         onMatchFound(candidate);
       } catch (err) {
@@ -64,11 +52,15 @@ export default function ScannerScreen({
         setBusy(false);
       }
     },
-    [activePayer, stopCamera, onMatchFound],
+    [stopCamera, onMatchFound],
   );
 
-  const handleCameraCapture = useCallback(async () => {
-    if (busy || !isReady) return;
+  const handlePrimaryCapture = useCallback(async () => {
+    if (busy) return;
+    if (cameraError || !isReady) {
+      fileInputRef.current?.click();
+      return;
+    }
     try {
       const blob = await captureFrameBlob();
       await runIdentifyWithBlob(blob);
@@ -77,7 +69,7 @@ export default function ScannerScreen({
       setScanError(err.message || 'Failed to capture camera frame.');
       setBusy(false);
     }
-  }, [busy, isReady, captureFrameBlob, runIdentifyWithBlob]);
+  }, [busy, cameraError, isReady, captureFrameBlob, runIdentifyWithBlob]);
 
   const handleFileUpload = useCallback(
     async (e) => {
@@ -89,59 +81,46 @@ export default function ScannerScreen({
     [busy, runIdentifyWithBlob],
   );
 
-  const banner = PHASE_COPY[phase];
+  const copy = PHASE_COPY[phase];
+
+  const outerRingClass =
+    phase === 'VERIFYING'
+      ? 'border-success/45'
+      : phase === 'ERROR'
+        ? 'border-dark-error/45'
+        : 'border-google-blue/40';
+
+  const innerOvalClass =
+    phase === 'VERIFYING'
+      ? 'border-success shadow-[0_0_32px_rgba(109,213,140,0.45)]'
+      : phase === 'ERROR'
+        ? 'border-dark-error shadow-[0_0_28px_rgba(242,184,181,0.35)]'
+        : 'border-ice-blue shadow-[0_0_32px_rgba(11,87,208,0.45)]';
 
   return (
-    <div className="flex flex-col gap-4">
-      {/* Onboarding hint if fewer than 2 users are enrolled */}
-      {walletCount < 2 && (
-        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200 flex items-center justify-between gap-3">
-          <div>
-            <p className="font-semibold text-amber-100">
-              {walletCount === 0
-                ? 'No enrolled faces yet'
-                : 'Only 1 enrolled user found'}
-            </p>
-            <p className="mt-0.5 text-amber-200/80">
-              Enroll at least 2 users (Payer + Recipient) to scan and transfer money.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              stopCamera();
-              onGoEnroll();
-            }}
-            className="shrink-0 rounded-xl bg-amber-500 px-3 py-2 text-xs font-semibold text-gray-950 hover:bg-amber-400 transition"
-          >
-            + Enroll
-          </button>
-        </div>
-      )}
-
-      {/* Camera Viewport Card */}
-      <div className="relative aspect-[4/5] max-h-[500px] w-full overflow-hidden rounded-3xl border border-white/10 bg-gray-950 shadow-2xl">
+    <div className="min-h-screen w-full max-w-md mx-auto bg-dark-surface-dim flex flex-col justify-between relative overflow-hidden animate-fade-in">
+      {/* Camera Viewfinder Background Layer */}
+      <div className="absolute inset-0 z-0">
         {cameraError ? (
-          <div className="flex h-full flex-col items-center justify-center gap-4 px-6 text-center">
-            <CameraOffIcon />
-            <div>
-              <p className="text-sm font-medium text-red-400">{cameraError}</p>
-              <p className="mt-1 text-xs text-gray-400">
-                Allow webcam access or upload a face photo below to identify a recipient.
-              </p>
+          <div className="w-full h-full bg-dark-surface-dim flex flex-col items-center justify-center px-8 text-center gap-gutter-md">
+            <div className="w-16 h-16 rounded-full bg-dark-surface-container-high border border-dark-outline-variant flex items-center justify-center text-dark-on-surface-variant">
+              <span className="material-symbols-outlined text-headline-lg" aria-hidden="true">
+                videocam_off
+              </span>
             </div>
-            <div className="flex flex-wrap justify-center gap-2">
+            <p className="font-body text-body-md text-dark-error max-w-xs">{cameraError}</p>
+            <div className="flex items-center gap-gutter-sm">
               <button
                 type="button"
                 onClick={restartCamera}
-                className="rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-gray-200 hover:bg-white/10 transition"
+                className="rounded-full bg-dark-surface-container-high border border-dark-outline-variant px-gutter-lg py-2 font-label text-label-md text-dark-on-surface hover:bg-dark-surface-container-highest transition-colors duration-state-change"
               >
                 Retry Camera
               </button>
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="rounded-xl bg-brand-600 px-4 py-2 text-xs font-semibold text-white hover:bg-brand-500 transition"
+                className="rounded-full bg-ice-blue text-on-ice-blue px-gutter-lg py-2 font-label text-label-md hover:opacity-90 transition-opacity duration-state-change"
               >
                 Upload Photo
               </button>
@@ -151,74 +130,144 @@ export default function ScannerScreen({
           <>
             <video
               ref={videoRef}
-              className="absolute inset-0 h-full w-full object-cover scale-x-[-1]"
+              className="w-full h-full object-cover scale-x-[-1] opacity-75"
               autoPlay
               playsInline
               muted
             />
-
-            <div className="face-oval-overlay" />
-
-            <div
-              className={`face-oval-ring ${
-                phase === 'VERIFYING' ? 'detected' : phase === 'ERROR' ? 'error' : ''
-              }`}
-            />
-
-            {phase === 'VERIFYING' && (
-              <div className="pointer-events-none absolute top-[18%] left-[22%] right-[22%] h-[48%] overflow-hidden rounded-full">
-                <div className="animate-scan-line h-0.5 w-full bg-gradient-to-r from-transparent via-emerald-400 to-transparent" />
-              </div>
-            )}
+            <div className="absolute inset-0 bg-dark-surface-dim/45" />
           </>
         )}
+      </div>
 
-        {/* Top Status Pill */}
-        <div className="pointer-events-none absolute top-4 inset-x-4 z-20 flex justify-center">
-          <div
-            className={`rounded-full px-4 py-1.5 text-xs font-medium shadow-lg backdrop-blur transition-colors ${banner.badge}`}
+      {/* Top Contextual Bar + Floating Liveness Pill */}
+      <header className="relative z-10 px-page-margin pt-gutter-lg flex flex-col gap-gutter-md">
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => {
+              stopCamera();
+              onBack();
+            }}
+            aria-label="Go back"
+            className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant hover:bg-dark-surface-container-highest transition-colors duration-state-change"
           >
-            {banner.text}
-          </div>
-        </div>
+            <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+              arrow_back
+            </span>
+          </button>
 
-        {/* Bottom Action Bar inside viewport */}
-        <div className="absolute bottom-0 inset-x-0 z-20 flex items-center justify-center gap-5 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-4 pb-5 pt-10">
+          <span className="font-title text-title-md text-dark-on-surface">Scan Face</span>
+
           <button
             type="button"
             disabled={busy}
             onClick={() => fileInputRef.current?.click()}
-            className="rounded-xl border border-white/20 bg-gray-900/80 px-3.5 py-2.5 text-xs font-semibold text-gray-200 backdrop-blur hover:bg-gray-800 disabled:opacity-40 transition"
+            aria-label="Upload recipient face photo"
+            title="Upload recipient face photo"
+            className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant hover:bg-dark-surface-container-highest disabled:opacity-40 transition-colors duration-state-change"
           >
-            Upload Photo
-          </button>
-
-          <button
-            type="button"
-            disabled={busy || !isReady || Boolean(cameraError)}
-            onClick={handleCameraCapture}
-            className="group relative flex h-[68px] w-[68px] items-center justify-center rounded-full border-[3px] border-white/85 transition-transform active:scale-90 disabled:opacity-40"
-            aria-label="Scan face"
-            title={isReady ? 'Scan recipient face' : 'Waiting for camera'}
-          >
-            <span className="block h-[52px] w-[52px] rounded-full bg-white transition-colors group-hover:bg-brand-200" />
-            {busy && (
-              <span className="absolute inset-[-6px] animate-spin-slow rounded-full border-[3px] border-transparent border-t-emerald-400" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              setPhase('READY');
-              setScanError(null);
-            }}
-            className="rounded-xl border border-white/20 bg-gray-900/80 px-3.5 py-2.5 text-xs font-semibold text-gray-200 backdrop-blur hover:bg-gray-800 disabled:opacity-40 transition"
-          >
-            Reset
+            <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+              photo_library
+            </span>
           </button>
         </div>
+
+        {/* Top Floating Pill */}
+        <div className="flex justify-center">
+          <div
+            role="status"
+            className="inline-flex items-center gap-gutter-sm rounded-full bg-dark-surface-container-high/95 border border-dark-outline-variant px-gutter-lg py-2 backdrop-blur-sm"
+          >
+            <span className={`w-2 h-2 rounded-full shrink-0 ${copy.dotClass}`} aria-hidden="true" />
+            <span className="font-label text-label-md text-dark-on-surface">
+              {copy.pillText}
+            </span>
+          </div>
+        </div>
+      </header>
+
+      {/* Center Glowing Blue Oval Face Alignment Guide */}
+      <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-page-margin py-section pointer-events-none">
+        {!cameraError && (
+          <div className="relative w-64 h-80 flex items-center justify-center">
+            <div className={`absolute inset-0 rounded-full border-2 scale-105 transition-colors duration-surface-enter ${outerRingClass}`} />
+            <div
+              className={`relative w-full h-full rounded-full border-2 flex items-end justify-center pb-gutter-lg overflow-hidden transition-all duration-surface-enter ${innerOvalClass}`}
+            >
+              {phase === 'VERIFYING' && (
+                <div className="absolute inset-x-4 top-8 bottom-8 overflow-hidden rounded-full">
+                  <div className="animate-scan-line h-0.5 w-full bg-gradient-to-r from-transparent via-success to-transparent" />
+                </div>
+              )}
+              <span className="relative z-10 font-label text-label-md text-ice-blue bg-dark-surface-container/90 px-gutter-md py-1 rounded-full border border-dark-outline-variant">
+                {copy.reticleText}
+              </span>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Bottom Status Chips & Primary Capture Button */}
+      <footer className="relative z-10 px-page-margin pb-section pt-gutter-lg bg-dark-surface-dim/90 border-t border-dark-outline-variant flex flex-col gap-gutter-md backdrop-blur-sm">
+        {scanError && (
+          <div className="rounded-md bg-dark-on-error/70 border border-dark-error/40 px-gutter-md py-gutter-sm flex items-start justify-between gap-gutter-sm">
+            <p className="font-body text-label-md text-dark-error leading-snug">{scanError}</p>
+            <button
+              type="button"
+              onClick={() => {
+                setPhase('READY');
+                setScanError(null);
+              }}
+              className="shrink-0 font-label text-label-md text-ice-blue hover:underline"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {/* Bottom Status Chips */}
+        <div className="flex flex-wrap items-center justify-center gap-gutter-sm">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-dark-surface-container-high border border-dark-outline-variant px-3 py-1.5">
+            <span className="material-symbols-outlined text-success text-body-md" aria-hidden="true">
+              wb_sunny
+            </span>
+            <span className="font-label text-label-md text-dark-on-surface">Lighting: Good</span>
+          </span>
+
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-dark-surface-container-high border border-dark-outline-variant px-3 py-1.5">
+            <span className="material-symbols-outlined text-ice-blue text-body-md" aria-hidden="true">
+              face
+            </span>
+            <span className="font-label text-label-md text-dark-on-surface">Single Face</span>
+          </span>
+
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-dark-surface-container-high border border-dark-outline-variant px-3 py-1.5">
+            <span className="material-symbols-outlined text-success text-body-md" aria-hidden="true">
+              verified_user
+            </span>
+            <span className="font-label text-label-md text-dark-on-surface">Anti-Spoof: Ready</span>
+          </span>
+        </div>
+
+        {/* Primary Blue Button */}
+        <button
+          type="button"
+          disabled={busy}
+          onClick={handlePrimaryCapture}
+          className="w-full inline-flex items-center justify-center gap-gutter-sm rounded-full bg-google-blue text-on-google-blue px-6 py-4 text-label-lg font-label transition-opacity duration-state-change hover:opacity-90 active:scale-[0.98] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ice-blue"
+        >
+          <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+            {cameraError ? 'photo_library' : 'center_focus_strong'}
+          </span>
+          <span>
+            {busy
+              ? 'Verifying Face…'
+              : cameraError || !isReady
+                ? 'Upload Photo & Match'
+                : 'Capture & Match'}
+          </span>
+        </button>
 
         <input
           ref={fileInputRef}
@@ -227,47 +276,7 @@ export default function ScannerScreen({
           className="hidden"
           onChange={handleFileUpload}
         />
-      </div>
-
-      {/* Detailed biometric error feedback */}
-      {scanError && (
-        <div className="rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
-          <p className="font-semibold text-red-200">Scan Rejected</p>
-          <p className="mt-1 text-xs leading-relaxed text-red-300/90">{scanError}</p>
-        </div>
-      )}
-
-      {/* Security reminder strip */}
-      <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] text-gray-400">
-        <span className="rounded-full bg-white/5 px-2.5 py-1 border border-white/10">
-          Passive Liveness Anti-Spoof
-        </span>
-        <span className="rounded-full bg-white/5 px-2.5 py-1 border border-white/10">
-          Encrypted 512-d Embeddings
-        </span>
-        <span className="rounded-full bg-white/5 px-2.5 py-1 border border-white/10">
-          Single-Use Signed Scan Token
-        </span>
-      </div>
+      </footer>
     </div>
-  );
-}
-
-function CameraOffIcon() {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      className="h-14 w-14 text-gray-600"
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      strokeWidth={1.3}
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M15.232 5.232a2 2 0 00-1.414-.586h-3.636a2 2 0 00-1.414.586L7.05 7H4a2 2 0 00-2 2v8a2 2 0 002 2h10M18 13v4a2 2 0 01-2 2h-1M22 22L2 2m13 13a3 3 0 10-4.243-4.243"
-      />
-    </svg>
   );
 }

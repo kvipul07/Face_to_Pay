@@ -1,0 +1,202 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Face-to-Pay — Payment &amp; PIN Authorization</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'google-blue': '#0B57D0',
+        'on-google-blue': '#FFFFFF',
+        'ice-blue': '#A8C7FA',
+        'on-ice-blue': '#062E6F',
+        'success': '#6DD58C',
+        'on-success': '#072711',
+        'success-container': '#0F5223',
+        'on-success-container': '#C4EED0',
+        'warning': '#FCD34D',
+        'on-warning': '#3B2500',
+        'light-primary': '#0B57D0',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#D3E3FD',
+        'light-on-primary-container': '#041E49',
+        'light-secondary': '#4B5D8C',
+        'light-on-secondary': '#FFFFFF',
+        'light-background': '#F8F9FA',
+        'light-on-background': '#1F1F1F',
+        'light-surface': '#F8F9FA',
+        'light-surface-container-low': '#F1F3F4',
+        'light-surface-container': '#FFFFFF',
+        'light-surface-container-high': '#E8EAED',
+        'light-on-surface': '#1F1F1F',
+        'light-on-surface-variant': '#444746',
+        'light-outline': '#747775',
+        'light-outline-variant': '#C4C7C5',
+        'light-error': '#B3261E',
+        'light-on-error': '#FFFFFF',
+        'dark-primary': '#A8C7FA',
+        'dark-on-primary': '#062E6F',
+        'dark-primary-container': '#0B57D0',
+        'dark-on-primary-container': '#FFFFFF',
+        'dark-secondary': '#C2E7FF',
+        'dark-on-secondary': '#003355',
+        'dark-secondary-container': '#004A77',
+        'dark-on-secondary-container': '#C2E7FF',
+        'dark-background': '#131314',
+        'dark-on-background': '#E3E3E3',
+        'dark-surface': '#131314',
+        'dark-surface-dim': '#0E0E0F',
+        'dark-surface-container-low': '#1A1B1C',
+        'dark-surface-container': '#1E1F20',
+        'dark-surface-container-high': '#282A2C',
+        'dark-surface-container-highest': '#333537',
+        'dark-on-surface': '#E3E3E3',
+        'dark-on-surface-variant': '#C4C7C5',
+        'dark-outline': '#8E918F',
+        'dark-outline-variant': '#444746',
+        'dark-error': '#F2B8B5',
+        'dark-on-error': '#601410',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '16px',
+        'lg': '20px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '20px',
+        'section': '24px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '52px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['32px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg-mobile': ['22px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '500' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '250ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@500;600;700&amp;family=Spline+Sans+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-dark-background text-dark-on-background font-body antialiased">
+  <div class="min-h-[884px] max-w-md mx-auto bg-dark-background flex flex-col justify-between" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Top Contextual Header & Confirmed Recipient Chip -->
+    <header class="px-page-margin pt-gutter-lg pb-gutter-md flex flex-col gap-gutter-lg">
+      <div class="flex items-center justify-between">
+        <!-- COMPONENT: button-icon -->
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Go back" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-dark-surface-container-high text-dark-on-surface hover:bg-dark-surface-container-highest transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-title-lg" aria-hidden="true">arrow_back</span>
+        </button>
+
+        <h1 data-design-text-token="title-md" class="font-title text-title-md text-dark-on-surface">Authorize Payment</h1>
+
+        <div class="w-10 h-10" aria-hidden="true"></div>
+      </div>
+
+      <!-- Top Confirmed Recipient Chip -->
+      <div class="flex justify-center">
+        <!-- COMPONENT: chip-input -->
+        <div data-component-id="chip-input" data-component-type="chip" data-component-variant="input" class="inline-flex items-center gap-gutter-sm rounded-full bg-dark-surface-container-high border border-dark-outline-variant pl-1.5 pr-gutter-lg py-1.5">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrBsI95D2wtFzt4fdKNSi7BahjHMl5IY3H7sT6NG4kSgCKIYG9j2bzRAHR3iuaHE9GemQdFt2_DDD-y5KWIx9zEWjTrMYWmBBPQ541AkvqBYDbv3IHWMu1z9mAupOFvsQ4SDfyry1wg6IPXjaNqkcL3n4VqniNHzGIT2wEq_UnqImm4gXyd98StK0l4VqzR_SutZkmSUsiuKASjywpHoatof-8eUdnyUc1sphMK6K2TRLUAh4kDq" alt="Omkar" class="w-7 h-7 rounded-full object-cover">
+          <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface">
+            Paying Omkar • omk***@facetopay
+          </span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Center Amount Input, Risk Engine Badge, & 4-Digit Masked PIN -->
+    <main class="flex-1 px-page-margin flex flex-col items-center justify-center gap-section">
+
+      <!-- Large Centered Amount Input -->
+      <div class="flex flex-col items-center gap-gutter-md">
+        <label for="payment-amount" class="sr-only">Payment amount in Rupees</label>
+        <div class="inline-flex items-baseline justify-center gap-gutter-sm">
+          <span data-design-text-token="display-lg" class="font-display text-display-lg text-dark-on-surface tabular-nums">₹</span>
+          <input id="payment-amount" type="text" inputmode="numeric" value="500" aria-label="Amount" class="w-28 bg-transparent border-0 border-b-2 border-dark-outline-variant pb-1 text-center font-display text-display-lg text-dark-on-surface tabular-nums focus:border-ice-blue focus:ring-0 focus:outline-none">
+        </div>
+
+        <!-- Green Risk Engine Badge -->
+        <!-- COMPONENT: badge-success -->
+        <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center gap-1.5 rounded-full bg-success-container text-on-success-container px-gutter-md py-1.5">
+          <span class="material-symbols-outlined text-body-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">verified_user</span>
+          <span data-design-text-token="label-md" class="font-label text-label-md">Risk Engine: Passed • Duplicate Check Clear</span>
+        </span>
+      </div>
+
+      <!-- 4-Digit Masked PIN Input Box -->
+      <div class="w-full max-w-xs rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-xl">
+        <!-- COMPONENT: input-field-text -->
+        <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="w-full flex flex-col gap-gutter-md">
+          <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant text-center">
+            Enter Demo PIN
+          </span>
+          <input type="password" inputmode="numeric" maxlength="4" value="••••" autocomplete="current-password" aria-describedby="demo-pin-hint" class="w-full rounded-md bg-dark-surface-container-high border border-dark-outline-variant px-gutter-lg py-gutter-md text-center font-mono text-title-lg tracking-widest text-dark-on-surface focus:border-ice-blue focus:ring-1 focus:ring-ice-blue focus:outline-none">
+          <span id="demo-pin-hint" data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant text-center">
+            4-digit biometric authorization PIN
+          </span>
+        </label>
+      </div>
+
+    </main>
+
+    <!-- Bottom Google Blue Pill Button -->
+    <footer class="px-page-margin pb-section pt-gutter-lg">
+      <!-- COMPONENT: button-primary -->
+      <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="w-full inline-flex items-center justify-center gap-gutter-sm rounded-full bg-google-blue text-on-google-blue px-6 py-4 text-label-lg font-label transition-opacity duration-state-change hover:opacity-90 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ice-blue">
+        <span class="material-symbols-outlined text-title-lg" aria-hidden="true">lock</span>
+        <span data-design-text-token="label-lg" class="tabular-nums">Authorize &amp; Send ₹500</span>
+      </button>
+    </footer>
+
+  </div>
+
+
+</body></html>

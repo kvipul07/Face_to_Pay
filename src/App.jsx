@@ -1,28 +1,35 @@
 /**
- * App – Face-to-Pay Web Application
- *
- * Full end-to-end biometric payment workflow wired to FastAPI:
- *   - Top header with active payer wallet selector & live balance
- *   - Tab 1: Scan & Pay  (SCAN -> CONFIRM -> AUTHORIZE -> RECEIPT)
- *   - Tab 2: Enroll Face (Capture / upload face, consent, custom PIN)
- *   - Tab 3: Wallet & Security (Switch payer, unlock PIN, ledger, audit log, revoke)
+ * App – Face-to-Pay Web Application (Single-Session Auth + Mandatory Live Capture)
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import BottomNav from './components/BottomNav';
+import AuthScreen from './screens/AuthScreen';
+import HomeScreen from './screens/HomeScreen';
 import ScannerScreen from './screens/ScannerScreen';
 import CandidateConfirmationScreen from './screens/CandidateConfirmationScreen';
 import AuthorizePayModal from './screens/AuthorizePayModal';
 import ReceiptScreen from './screens/ReceiptScreen';
-import EnrollScreen from './screens/EnrollScreen';
-import WalletSecurityScreen from './screens/WalletSecurityScreen';
-import { formatCurrency, listWallets } from './services/api';
+import MoneyScreen from './screens/MoneyScreen';
+import PrivacyScreen from './screens/PrivacyScreen';
+import ProfileScreen from './screens/ProfileScreen';
+import AddMoneyModal from './screens/AddMoneyModal';
+import {
+  clearStoredToken,
+  getMe,
+  getMyWalletSummary,
+  getStoredToken,
+  logoutUser,
+} from './services/api';
 
 const TABS = {
-  PAY: 'PAY',
-  ENROLL: 'ENROLL',
-  WALLET: 'WALLET',
+  HOME: 'HOME',
+  MONEY: 'MONEY',
+  PRIVACY: 'PRIVACY',
+  YOU: 'YOU',
 };
 
-const PAY_STEPS = {
+const FLOWS = {
+  NONE: 'NONE',
   SCAN: 'SCAN',
   CONFIRM: 'CONFIRM',
   AUTHORIZE: 'AUTHORIZE',
@@ -30,251 +37,254 @@ const PAY_STEPS = {
 };
 
 export default function App() {
-  const [tab, setTab] = useState(TABS.PAY);
-  const [payStep, setPayStep] = useState(PAY_STEPS.SCAN);
+  const [booting, setBooting] = useState(true);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [fundingMethods, setFundingMethods] = useState([]);
+  const [summary, setSummary] = useState(null);
+  const [loadingSummary, setLoadingSummary] = useState(false);
+
+  const [tab, setTab] = useState(TABS.HOME);
+  const [flow, setFlow] = useState(FLOWS.NONE);
   const [candidate, setCandidate] = useState(null);
   const [receipt, setReceipt] = useState(null);
-
-  const [wallets, setWallets] = useState([]);
-  const [activePayerId, setActivePayerId] = useState(null);
-  const [unlockedPayerIds, setUnlockedPayerIds] = useState([]);
-  const [loadingWallets, setLoadingWallets] = useState(true);
+  const [showAddMoney, setShowAddMoney] = useState(false);
+  const [pinUnlocked, setPinUnlocked] = useState(false);
   const [apiError, setApiError] = useState(null);
 
-  const refreshWallets = useCallback(async (preferredId = null) => {
+  const refreshAccountData = useCallback(async () => {
+    if (!getStoredToken()) {
+      setCurrentUser(null);
+      setSummary(null);
+      setFundingMethods([]);
+      setBooting(false);
+      return;
+    }
+
+    setLoadingSummary(true);
     try {
       setApiError(null);
-      const data = await listWallets();
-      const list = data.wallets || [];
-      setWallets(list);
-
-      setActivePayerId((prev) => {
-        if (preferredId && list.some((w) => w.user_id === preferredId && w.wallet_status === 'active')) {
-          return preferredId;
-        }
-        if (prev && list.some((w) => w.user_id === prev && w.wallet_status === 'active')) {
-          return prev;
-        }
-        const firstActive = list.find((w) => w.wallet_status === 'active');
-        return firstActive ? firstActive.user_id : list[0]?.user_id || null;
-      });
+      const data = await getMyWalletSummary();
+      setCurrentUser(data.user);
+      setFundingMethods(data.funding_methods || []);
+      setSummary(data);
     } catch (err) {
-      setApiError(err.message || 'Could not reach Face-to-Pay backend API.');
+      if (err.status === 401) {
+        clearStoredToken();
+        setCurrentUser(null);
+        setSummary(null);
+        setFundingMethods([]);
+        setPinUnlocked(false);
+      } else {
+        // Fallback to /auth/me if summary failed transiently
+        try {
+          const me = await getMe();
+          setCurrentUser(me);
+        } catch {
+          setApiError(err.message || 'Could not reach Face-to-Pay server.');
+        }
+      }
     } finally {
-      setLoadingWallets(false);
+      setLoadingSummary(false);
+      setBooting(false);
     }
   }, []);
 
   useEffect(() => {
-    refreshWallets();
-  }, [refreshWallets]);
+    refreshAccountData();
+  }, [refreshAccountData]);
 
-  const activeWallets = useMemo(
-    () => wallets.filter((w) => w.wallet_status === 'active' && w.consent_active),
-    [wallets],
+  const handleAuthenticated = useCallback(
+    async (session) => {
+      setCurrentUser(session.user);
+      setFundingMethods(session.funding_methods || []);
+      setPinUnlocked(false);
+      setTab(TABS.HOME);
+      setFlow(FLOWS.NONE);
+      setCandidate(null);
+      setReceipt(null);
+      await refreshAccountData();
+    },
+    [refreshAccountData],
   );
 
-  const activePayer = useMemo(
-    () => wallets.find((w) => w.user_id === activePayerId) || null,
-    [wallets, activePayerId],
-  );
-
-  const resetPayFlow = useCallback(() => {
+  const handleSignOut = useCallback(async () => {
+    await logoutUser();
+    setCurrentUser(null);
+    setSummary(null);
+    setFundingMethods([]);
+    setPinUnlocked(false);
+    setTab(TABS.HOME);
+    setFlow(FLOWS.NONE);
     setCandidate(null);
     setReceipt(null);
-    setPayStep(PAY_STEPS.SCAN);
+    setShowAddMoney(false);
+  }, []);
+
+  const resetFlow = useCallback(() => {
+    setCandidate(null);
+    setReceipt(null);
+    setFlow(FLOWS.NONE);
   }, []);
 
   const handleMatchFound = useCallback((profile) => {
     setCandidate(profile);
-    setPayStep(PAY_STEPS.CONFIRM);
+    setFlow(FLOWS.CONFIRM);
   }, []);
 
   const handlePaymentSuccess = useCallback(
     async (receiptData) => {
       setReceipt(receiptData);
-      setPayStep(PAY_STEPS.RECEIPT);
-      await refreshWallets();
+      setFlow(FLOWS.RECEIPT);
+      await refreshAccountData();
     },
-    [refreshWallets],
+    [refreshAccountData],
   );
 
-  const handleEnrolled = useCallback(
-    async (enrolled) => {
-      await refreshWallets(activePayerId || enrolled.user_id);
-    },
-    [refreshWallets, activePayerId],
-  );
+  if (booting) {
+    return (
+      <div className="min-h-screen w-full bg-dark-background flex items-center justify-center">
+        <div className="w-10 h-10 rounded-full border-2 border-dark-outline-variant border-t-ice-blue animate-spin" />
+      </div>
+    );
+  }
 
-  const handlePayerUnlocked = useCallback((userId) => {
-    setUnlockedPayerIds((prev) => (prev.includes(userId) ? prev : [...prev, userId]));
-  }, []);
+  // Protected Auth Gate
+  if (!currentUser) {
+    return <AuthScreen onAuthenticated={handleAuthenticated} />;
+  }
 
+  // Full-screen Payment Flows
+  if (flow === FLOWS.SCAN) {
+    return (
+      <div className="min-h-screen w-full bg-dark-background">
+        <ScannerScreen onMatchFound={handleMatchFound} onBack={resetFlow} />
+      </div>
+    );
+  }
+
+  if (flow === FLOWS.CONFIRM && candidate) {
+    return (
+      <div className="min-h-screen w-full bg-dark-background">
+        <CandidateConfirmationScreen
+          candidate={candidate}
+          onConfirm={() => setFlow(FLOWS.AUTHORIZE)}
+          onReject={() => setFlow(FLOWS.SCAN)}
+        />
+      </div>
+    );
+  }
+
+  if (flow === FLOWS.AUTHORIZE && candidate) {
+    return (
+      <div className="min-h-screen w-full bg-dark-background">
+        <AuthorizePayModal
+          payer={currentUser}
+          candidate={candidate}
+          onSuccess={handlePaymentSuccess}
+          onCancel={() => setFlow(FLOWS.CONFIRM)}
+          onRescanNeeded={() => {
+            setCandidate(null);
+            setFlow(FLOWS.SCAN);
+          }}
+          onNeedFunds={() => {
+            resetFlow();
+            setShowAddMoney(true);
+          }}
+        />
+      </div>
+    );
+  }
+
+  if (flow === FLOWS.RECEIPT && receipt) {
+    return (
+      <div className="min-h-screen w-full bg-dark-background">
+        <ReceiptScreen
+          receipt={receipt}
+          onDone={() => {
+            resetFlow();
+            setTab(TABS.HOME);
+          }}
+        />
+      </div>
+    );
+  }
+
+  // Main 4-Tab Authenticated Shell
   return (
-    <div className="min-h-screen w-full bg-gray-950 text-white px-4 py-6 flex flex-col items-center">
-      <div className="w-full max-w-lg flex flex-col gap-5">
-        {/* Top App Header */}
-        <header className="rounded-3xl border border-white/10 bg-gray-900/90 px-5 py-4 shadow-xl backdrop-blur">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-brand-600/20 ring-1 ring-brand-500/40">
-                <span className="text-base font-extrabold text-brand-300">FP</span>
-              </div>
-              <div>
-                <h1 className="text-base font-bold tracking-tight text-white">Face-to-Pay</h1>
-                <p className="text-[11px] text-gray-400">
-                  Biometric Liveness · Risk Engine · Atomic Ledger
-                </p>
-              </div>
-            </div>
-
-            {/* Active Payer Quick Pill */}
-            {activePayer ? (
-              <div className="text-right">
-                <div className="flex items-center justify-end gap-1.5">
-                  <span className="text-[11px] text-gray-400">Paying as</span>
-                  <select
-                    aria-label="Select active payer"
-                    value={activePayerId || ''}
-                    onChange={(e) => {
-                      setActivePayerId(e.target.value);
-                      resetPayFlow();
-                    }}
-                    className="rounded-lg border border-white/15 bg-gray-950 px-2 py-1 text-xs font-semibold text-white outline-none focus:border-brand-500"
-                  >
-                    {activeWallets.map((w) => (
-                      <option key={w.user_id} value={w.user_id}>
-                        {w.display_name} ({w.masked_id})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <p className="mt-1 text-xs font-bold text-emerald-400">
-                  Balance: {formatCurrency(activePayer.demo_balance)}
-                </p>
-              </div>
-            ) : (
-              <span className="rounded-full bg-white/5 px-3 py-1 text-xs text-gray-400 border border-white/10">
-                {loadingWallets ? 'Loading…' : 'No wallet yet'}
-              </span>
-            )}
-          </div>
-
-          {/* Primary Navigation Tabs */}
-          <nav className="mt-4 grid grid-cols-3 gap-1.5 rounded-2xl bg-gray-950 p-1 border border-white/10">
-            <TabButton
-              active={tab === TABS.PAY}
-              onClick={() => setTab(TABS.PAY)}
-              label="Scan & Pay"
-            />
-            <TabButton
-              active={tab === TABS.ENROLL}
-              onClick={() => setTab(TABS.ENROLL)}
-              label="Enroll Face"
-            />
-            <TabButton
-              active={tab === TABS.WALLET}
-              onClick={() => setTab(TABS.WALLET)}
-              label="Wallet & Security"
-            />
-          </nav>
-        </header>
-
+    <div className="min-h-screen w-full bg-dark-background text-dark-on-background">
+      <div className="min-h-screen max-w-md mx-auto bg-dark-background flex flex-col relative">
         {apiError && (
-          <div className="rounded-2xl border border-red-500/35 bg-red-500/10 px-4 py-3 text-xs text-red-200 flex items-center justify-between gap-3">
+          <div className="mx-page-margin mt-gutter-md rounded-md border border-dark-error/40 bg-dark-on-error/70 px-gutter-md py-gutter-sm text-label-md text-dark-error flex items-center justify-between gap-gutter-sm">
             <span>{apiError}</span>
             <button
               type="button"
-              onClick={() => refreshWallets()}
-              className="rounded-lg bg-red-500/20 px-2.5 py-1 font-semibold hover:bg-red-500/30"
+              onClick={refreshAccountData}
+              className="shrink-0 rounded-full bg-dark-error text-dark-on-error px-gutter-md py-1 font-label text-label-sm"
             >
               Retry
             </button>
           </div>
         )}
 
-        {/* Main Content */}
-        <main className="pb-6">
-          {tab === TABS.PAY && (
-            <>
-              {payStep === PAY_STEPS.SCAN && (
-                <ScannerScreen
-                  activePayer={activePayer}
-                  walletCount={activeWallets.length}
-                  onMatchFound={handleMatchFound}
-                  onGoEnroll={() => setTab(TABS.ENROLL)}
-                />
-              )}
+        {tab === TABS.HOME && (
+          <HomeScreen
+            currentUser={currentUser}
+            onScanFace={() => setFlow(FLOWS.SCAN)}
+            onAddMoney={() => setShowAddMoney(true)}
+            onOpenMoney={() => setTab(TABS.MONEY)}
+            onOpenPrivacy={() => setTab(TABS.PRIVACY)}
+            onOpenYou={() => setTab(TABS.YOU)}
+          />
+        )}
 
-              {payStep === PAY_STEPS.CONFIRM && candidate && (
-                <CandidateConfirmationScreen
-                  candidate={candidate}
-                  onConfirm={() => setPayStep(PAY_STEPS.AUTHORIZE)}
-                  onReject={resetPayFlow}
-                />
-              )}
+        {tab === TABS.MONEY && (
+          <MoneyScreen
+            currentUser={currentUser}
+            fundingMethods={fundingMethods}
+            summary={summary}
+            loadingSummary={loadingSummary}
+            pinUnlocked={pinUnlocked}
+            onPinUnlocked={() => setPinUnlocked(true)}
+            onOpenAddMoney={() => setShowAddMoney(true)}
+            onDataChanged={refreshAccountData}
+          />
+        )}
 
-              {payStep === PAY_STEPS.AUTHORIZE && candidate && (
-                <>
-                  <CandidateConfirmationScreen
-                    candidate={candidate}
-                    onConfirm={() => {}}
-                    onReject={() => {}}
-                  />
-                  <AuthorizePayModal
-                    payer={activePayer}
-                    candidate={candidate}
-                    onSuccess={handlePaymentSuccess}
-                    onCancel={() => setPayStep(PAY_STEPS.CONFIRM)}
-                    onRescanNeeded={resetPayFlow}
-                  />
-                </>
-              )}
+        {tab === TABS.PRIVACY && (
+          <PrivacyScreen
+            currentUser={currentUser}
+            summary={summary}
+            loadingSummary={loadingSummary}
+            onConsentRevoked={handleSignOut}
+          />
+        )}
 
-              {payStep === PAY_STEPS.RECEIPT && receipt && (
-                <ReceiptScreen receipt={receipt} onDone={resetPayFlow} />
-              )}
-            </>
-          )}
+        {tab === TABS.YOU && (
+          <ProfileScreen
+            currentUser={currentUser}
+            fundingMethods={fundingMethods}
+            onOpenAddMoney={() => setShowAddMoney(true)}
+            onOpenMoney={() => setTab(TABS.MONEY)}
+            onOpenPrivacy={() => setTab(TABS.PRIVACY)}
+            onSignOut={handleSignOut}
+          />
+        )}
 
-          {tab === TABS.ENROLL && (
-            <EnrollScreen
-              onEnrolled={handleEnrolled}
-              onGoScan={() => {
-                resetPayFlow();
-                setTab(TABS.PAY);
-              }}
-            />
-          )}
+        <BottomNav
+          activeTab={tab}
+          onSelectTab={setTab}
+          onScanFace={() => setFlow(FLOWS.SCAN)}
+          showFab={tab === TABS.HOME}
+        />
 
-          {tab === TABS.WALLET && (
-            <WalletSecurityScreen
-              wallets={wallets}
-              activePayerId={activePayerId}
-              unlockedPayerIds={unlockedPayerIds}
-              onSelectPayer={setActivePayerId}
-              onPayerUnlocked={handlePayerUnlocked}
-              onDataChanged={refreshWallets}
-            />
-          )}
-        </main>
+        {showAddMoney && (
+          <AddMoneyModal
+            fundingMethods={fundingMethods}
+            onClose={() => setShowAddMoney(false)}
+            onSuccess={refreshAccountData}
+          />
+        )}
       </div>
     </div>
-  );
-}
-
-function TabButton({ active, onClick, label }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`rounded-xl py-2 text-xs font-semibold transition ${
-        active
-          ? 'bg-brand-600 text-white shadow'
-          : 'text-gray-400 hover:text-white hover:bg-white/5'
-      }`}
-    >
-      {label}
-    </button>
   );
 }

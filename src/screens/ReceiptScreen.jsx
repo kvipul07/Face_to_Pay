@@ -1,8 +1,8 @@
 /**
  * ReceiptScreen
  *
- * Final confirmation displaying transaction ID, updated wallet balance,
- * security verification summary, and any advisory risk flags.
+ * Stitch-styled payment confirmation displaying transaction ID,
+ * updated wallet balance, security verification summary, and risk advisories.
  */
 import { formatCurrency, formatTimestamp } from '../services/api';
 
@@ -10,85 +10,89 @@ export default function ReceiptScreen({ receipt, onDone }) {
   const checks = receipt.securityChecks || {};
 
   return (
-    <div className="flex flex-col items-center justify-center py-4 animate-fade-in">
-      <div className="relative mb-5">
-        <div className="flex h-20 w-20 items-center justify-center rounded-full bg-emerald-500/20 ring-2 ring-emerald-400/40">
-          <svg className="h-10 w-10 text-emerald-400" viewBox="0 0 52 52">
-            <circle
-              className="stroke-emerald-400/30"
-              cx="26"
-              cy="26"
-              r="24"
-              fill="none"
-              strokeWidth="3"
-            />
-            <path
-              className="animate-check-draw"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeDasharray="100"
-              strokeDashoffset="100"
-              d="M14 27l7.8 7.8L38 17"
-            />
-          </svg>
-        </div>
-        <div className="absolute inset-[-6px] animate-pulse-ring rounded-full border-2 border-emerald-400/30" />
-      </div>
+    <div className="min-h-screen w-full max-w-md mx-auto bg-dark-background flex flex-col justify-between animate-fade-in">
+      {/* Top Bar */}
+      <header className="px-page-margin pt-gutter-lg pb-gutter-md flex items-center justify-between">
+        <div className="w-10 h-10" aria-hidden="true" />
+        <h1 className="font-title text-title-md text-dark-on-surface">Payment Receipt</h1>
+        <div className="w-10 h-10" aria-hidden="true" />
+      </header>
 
-      <h2 className="text-xl font-bold text-white">Payment Successful</h2>
-      <p className="mt-1 text-4xl font-extrabold text-emerald-400">
-        {formatCurrency(receipt.amount)}
-      </p>
+      {/* Main Content */}
+      <main className="flex-1 px-page-margin py-gutter-md flex flex-col items-center justify-center gap-section">
+        <div className="flex flex-col items-center text-center gap-gutter-md">
+          <div className="relative">
+            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-success-container text-success border border-success/40">
+              <span
+                className="material-symbols-outlined text-[42px]"
+                style={{ fontVariationSettings: "'FILL' 1" }}
+                aria-hidden="true"
+              >
+                check_circle
+              </span>
+            </div>
+            <div className="absolute inset-[-6px] animate-pulse-ring rounded-full border border-success/30 pointer-events-none" />
+          </div>
 
-      {/* Details Card */}
-      <div className="mt-6 w-full animate-slide-up rounded-3xl border border-white/10 bg-gray-900/85 p-6 space-y-3.5 shadow-xl">
-        <DetailRow label="From" value={receipt.senderLabel} />
-        <DetailRow label="To" value={receipt.recipientLabel} />
-        <DetailRow
-          label="Remaining Wallet Balance"
-          value={formatCurrency(receipt.senderBalanceAfter)}
-          highlight
-        />
-        <div className="h-px bg-white/10" />
-        <DetailRow label="Transaction ID" value={receipt.transactionRef} mono />
-        <DetailRow label="Date & Time" value={formatTimestamp(receipt.timestamp)} />
-
-        {/* Security Verification Summary */}
-        <div className="pt-2">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-2">
-            Security Checks Passed
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {checks.pin_verified && <Badge text="Bcrypt PIN" />}
-            {checks.scan_token_verified && <Badge text="Signed Scan Token" />}
-            {checks.risk_checked && <Badge text="Risk Engine Passed" />}
-            {checks.atomic_row_lock && <Badge text="Atomic DB Lock" />}
+          <div className="flex flex-col items-center gap-gutter-xs">
+            <span className="font-label text-label-md text-success">Payment Successful</span>
+            <p className="font-display text-display-lg text-dark-on-surface tabular-nums">
+              {formatCurrency(receipt.amount)}
+            </p>
           </div>
         </div>
 
-        {/* Advisory warnings */}
-        {receipt.riskWarnings?.length > 0 && (
-          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
-            <p className="font-semibold">Risk Advisory Logged:</p>
-            <ul className="mt-1 list-disc list-inside space-y-0.5 text-amber-200/85">
-              {receipt.riskWarnings.map((w, idx) => (
-                <li key={idx}>{w}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </div>
+        {/* Details Card */}
+        <article className="w-full rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-xl space-y-gutter-lg animate-slide-up">
+          <DetailRow label="From" value={receipt.senderLabel} />
+          <DetailRow label="To" value={receipt.recipientLabel} />
+          <DetailRow
+            label="Remaining Wallet Balance"
+            value={formatCurrency(receipt.senderBalanceAfter)}
+            highlight
+          />
 
-      <button
-        type="button"
-        onClick={onDone}
-        className="mt-6 w-full rounded-2xl bg-brand-600 py-3.5 text-base font-semibold text-white shadow-lg shadow-brand-600/25 transition-all hover:bg-brand-500 active:scale-[0.98]"
-      >
-        Done · Scan Another Face
-      </button>
+          <div className="h-px bg-dark-outline-variant" />
+
+          <DetailRow label="Transaction ID" value={receipt.transactionRef} mono />
+          <DetailRow label="Date & Time" value={formatTimestamp(receipt.timestamp)} />
+
+          {/* Security Verification Summary */}
+          <div className="pt-gutter-xs">
+            <p className="font-label text-label-md text-dark-on-surface-variant mb-gutter-sm">
+              Security Checks Passed
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {checks.pin_verified && <Badge text="Bcrypt PIN" />}
+              {checks.scan_token_verified && <Badge text="Signed Scan Token" />}
+              {checks.risk_checked && <Badge text="Risk Engine Passed" />}
+              {checks.atomic_row_lock && <Badge text="Atomic DB Lock" />}
+            </div>
+          </div>
+
+          {receipt.riskWarnings?.length > 0 && (
+            <div className="rounded-md border border-warning/40 bg-on-warning/40 p-gutter-md text-label-md text-warning">
+              <p className="font-semibold">Risk Advisory Logged:</p>
+              <ul className="mt-1 list-disc list-inside space-y-0.5 opacity-90">
+                {receipt.riskWarnings.map((w, idx) => (
+                  <li key={idx}>{w}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </article>
+      </main>
+
+      {/* Bottom CTA */}
+      <footer className="px-page-margin pb-section pt-gutter-lg">
+        <button
+          type="button"
+          onClick={onDone}
+          className="w-full inline-flex items-center justify-center gap-gutter-sm rounded-full bg-google-blue text-on-google-blue px-6 py-4 text-label-lg font-label transition-opacity duration-state-change hover:opacity-90 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ice-blue"
+        >
+          <span>Done</span>
+        </button>
+      </footer>
     </div>
   );
 }
@@ -96,16 +100,14 @@ export default function ReceiptScreen({ receipt, onDone }) {
 function DetailRow({ label, value, mono, highlight }) {
   return (
     <div className="flex flex-col gap-0.5">
-      <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">
-        {label}
-      </span>
+      <span className="font-label text-label-md text-dark-on-surface-variant">{label}</span>
       <span
         className={`break-all ${
           highlight
-            ? 'text-base font-bold text-emerald-400'
+            ? 'font-title text-title-md text-success tabular-nums'
             : mono
-              ? 'font-mono text-xs text-gray-400'
-              : 'text-sm text-gray-200'
+              ? 'font-mono text-mono-md text-dark-on-surface-variant'
+              : 'font-body text-body-md text-dark-on-surface'
         }`}
       >
         {value}
@@ -116,7 +118,14 @@ function DetailRow({ label, value, mono, highlight }) {
 
 function Badge({ text }) {
   return (
-    <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300 border border-emerald-500/25">
+    <span className="inline-flex items-center gap-1 rounded-full bg-success-container text-on-success-container px-gutter-md py-1 font-label text-label-sm">
+      <span
+        className="material-symbols-outlined text-[13px]"
+        style={{ fontVariationSettings: "'FILL' 1" }}
+        aria-hidden="true"
+      >
+        verified_user
+      </span>
       {text}
     </span>
   );

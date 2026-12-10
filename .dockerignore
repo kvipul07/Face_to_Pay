@@ -6,3 +6,4 @@ __pycache__
 .pytest_cache
 *.db
 .git
+stitch_face_to_pay_biometric_fintech_app

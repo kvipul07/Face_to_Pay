@@ -1,0 +1,35 @@
+services:
+  - type: web
+    name: face-to-pay
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_POOLED
+        sync: false
+      - key: BIOMETRIC_ENCRYPTION_KEY
+        sync: false
+      - key: SCAN_TOKEN_SECRET
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: INSIGHTFACE_DET_SIZE
+        value: "480"
+      - key: BREVO_API_KEY
+        sync: false
+      - key: BREVO_SMTP_LOGIN
+        sync: false
+      - key: BREVO_SMTP_KEY
+        sync: false
+      - key: BREVO_SENDER_EMAIL
+        sync: false
+      - key: BREVO_SMTP_HOST
+        value: "smtp-relay.brevo.com"
+      - key: BREVO_SMTP_PORT
+        value: "587"
+      - key: BREVO_SENDER_NAME
+        value: "Face-to-Pay"
+      - key: EMAIL_ENABLED
+        value: "true"
